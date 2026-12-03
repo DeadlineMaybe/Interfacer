@@ -12,7 +12,7 @@ S.MM_STEP_MS = 60
 
 S.mm = {
     root = nil, circle = nil, square = nil,
-    title = nil, nativeLocation = nil, nativeMazeIcon = nil, timer = nil,
+    title = nil, nativeLocation = nil, nativeMazeIcon = nil, timer = nil, channelPlate = nil,
     header = nil, titleText = nil, timerMs = 0, timerFindMs = 0,
     attached = false,
     lastKey = nil, lastChangeMs = 0, frameMs = 0,
@@ -186,6 +186,7 @@ local function DropNative()
     MM.settingsBgClone = nil
     MM.root, MM.circle, MM.square = nil, nil, nil
     MM.title, MM.nativeLocation, MM.nativeMazeIcon = nil, nil, nil
+    MM.channelPlate = nil
     MM.timer = nil
     MM.nativePlateDone = nil
     MM.btnPin = nil
@@ -280,29 +281,6 @@ local function PlaceNativeTitle()
         return
     end
     pcall(function() t:SetPlacementPlain(pl) end)
-end
-
-local function HideNativeFrame()
-    local targets = {}
-    for _, parent in ipairs({ MM.square, MM.circle }) do
-        if Valid(parent) then
-            table.insert(targets, parent)
-            for _, name in ipairs({ "Map", "Controls" }) do
-                local ch = parent:GetChildUnchecked(name, false)
-                if Valid(ch) then table.insert(targets, ch) end
-            end
-        end
-    end
-    for _, w in ipairs(targets) do
-        local okH, hasBg = pcall(function() return w:HasBackground() end)
-        if okH and hasBg then
-            pcall(function() w:SetBackgroundColor({ r = 0, g = 0, b = 0, a = 0 }) end)
-        end
-        local okFH, hasFg = pcall(function() return w:HasForeground() end)
-        if okFH and hasFg then
-            pcall(function() w:SetForegroundColor({ r = 0, g = 0, b = 0, a = 0 }) end)
-        end
-    end
 end
 
 local function SetResizeHandles(show)
@@ -1337,6 +1315,10 @@ local function PlaceModItem(key, w, leftPx, topPx, wPx, hPx, s)
 end
 
 local TIMER_GAP = 6
+local CHANNEL_GAP = 6
+local TITLE_GOLD_INSET = 0.33
+
+local TITLE_CHANNEL_NAMES = { "ChannelPlate", "wtChannelPlate", "Channel", "ChannelSelector" }
 
 local function SetTitleIndent(units)
     local w = MM.titleText
@@ -1348,35 +1330,106 @@ local function SetTitleIndent(units)
     pcall(function() w:SetPlacementPlain(pl) end)
 end
 
-local function LayoutTitleTimer()
-    local t = MM.timer
+local function TitleChild(names)
+    if not Valid(MM.title) then return nil end
+    for _, name in ipairs(names) do
+        local ch = MM.title:GetChildUnchecked(name, false)
+        if Valid(ch) then return ch end
+        ch = MM.title:GetChildUnchecked(name, true)
+        if Valid(ch) then return ch end
+    end
+    return nil
+end
 
+local function ShownBox(w)
+    if not Valid(w) then return nil end
+    local okV, vis = pcall(function() return w:IsVisibleEx() end)
+    if not okV then okV, vis = pcall(function() return w:IsVisible() end) end
+    if not (okV and vis == true) then return nil end
+    local b = BoxOf(w)
+    if not b or b.w <= 1 or b.h <= 1 then return nil end
+    return b
+end
+
+local function PlaceTitleItem(key, w, boxLeftPx, boxTopPx, s)
+    local par = SelectParent(w)
+    if not par then return false end
+    local pr = WidgetRectPx(par)
+    local b = ShownBox(w)
+    if not pr or not b or s <= 0 then return false end
+
+    local dx, dy = 0, 0
+    local r = WidgetRectPx(w)
+    if r and (r.x2 - r.x1) > 1 then dx, dy = b.left - r.x1, b.top - r.y1 end
+    local leftPx, topPx = boxLeftPx - dx, boxTopPx - dy
+
+    if r and math.abs(r.x1 - leftPx) <= 1 and math.abs(r.y1 - topPx) <= 1 then
+        return true
+    end
+    local pl = ReadPlacement(w)
+    if not pl then return false end
+    if not MM.modOrigPlacement[key] then
+        local orig = {}
+        for k, v in pairs(pl) do orig[k] = v end
+        MM.modOrigPlacement[key] = orig
+    end
+
+    local wPx, hPx = b.w, b.h
+    if r and (r.x2 - r.x1) > 1 then wPx, hPx = r.x2 - r.x1, r.y2 - r.y1 end
+    local parW, parH = (pr.x2 - pr.x1) / s, (pr.y2 - pr.y1) / s
+    local ax, ay = pl.alignX, pl.alignY
+    if ax == WIDGET_ALIGN_HIGH then
+        pl.highPosX = (pr.x2 - (leftPx + wPx)) / s
+    elseif ax == WIDGET_ALIGN_LOW then
+        pl.posX = (leftPx - pr.x1) / s
+    elseif ax == WIDGET_ALIGN_CENTER then
+        pl.posX = ((leftPx + wPx / 2) - (pr.x1 + pr.x2) / 2) / s
+    elseif ax == WIDGET_ALIGN_LOW_ABS then
+        pl.posX = leftPx - pr.x1
+    else
+        pl.posX = (leftPx - pr.x1) / s
+        pl.highPosX = parW - pl.posX - wPx / s
+    end
+    if ay == WIDGET_ALIGN_HIGH then
+        pl.highPosY = (pr.y2 - (topPx + hPx)) / s
+    elseif ay == WIDGET_ALIGN_LOW then
+        pl.posY = (topPx - pr.y1) / s
+    elseif ay == WIDGET_ALIGN_CENTER then
+        pl.posY = ((topPx + hPx / 2) - (pr.y1 + pr.y2) / 2) / s
+    elseif ay == WIDGET_ALIGN_LOW_ABS then
+        pl.posY = topPx - pr.y1
+    else
+        pl.posY = (topPx - pr.y1) / s
+        pl.highPosY = parH - pl.posY - hPx / s
+    end
+    return pcall(function() w:SetPlacementPlain(pl) end)
+end
+
+local function LayoutTitleTimer()
     local now = (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0
     local refind = now <= 0 or (now - (MM.timerFindMs or 0)) >= MOD_FIND_MS
     if not Valid(MM.title) and Valid(MM.root) and refind then
         MM.timerFindMs = now
         MM.title = MM.root:GetChildUnchecked("Title", false)
+        MM.channelPlate = nil
         if Valid(MM.title) then
             MM.nativeLocation = MM.title:GetChildUnchecked("Location", false)
             MM.nativeMazeIcon = MM.title:GetChildUnchecked("MainMazeIcon", false)
         end
     end
-    if not Valid(t) and Valid(MM.title) and refind then
+    if refind then
         MM.timerFindMs = now
-        t = MM.title:GetChildUnchecked("Timer", false)
-        MM.timer = t
+        if not Valid(MM.timer) and Valid(MM.title) then
+            MM.timer = MM.title:GetChildUnchecked("Timer", false)
+        end
+        if not Valid(MM.channelPlate) and Valid(MM.title) then
+            MM.channelPlate = TitleChild(TITLE_CHANNEL_NAMES)
+        end
     end
-    local hr, r = WidgetRectPx(MM.header), WidgetRectPx(t)
-    local s = UiScale()
-    if not (Valid(t) and hr and r) or s <= 0 then
-        SetTitleIndent(0)
-        return
-    end
-    local wPx, hPx = r.x2 - r.x1, r.y2 - r.y1
 
-    local okV, vis = pcall(function() return t:IsVisibleEx() end)
-    if not okV then okV, vis = pcall(function() return t:IsVisible() end) end
-    if not (okV and vis == true and wPx > 1) then
+    local hr = WidgetRectPx(MM.header)
+    local s = UiScale()
+    if not hr or s <= 0 then
         SetTitleIndent(0)
         return
     end
@@ -1385,9 +1438,33 @@ local function LayoutTitleTimer()
     local tr = WidgetRectPx(MM.titleText)
     if tr then linePx = (tr.y1 + tr.y2) / 2 end
 
-    if PlaceModItem("timer", t, hr.x1, linePx - hPx / 2, wPx, hPx, s) then
-        SetTitleIndent(wPx / s + TIMER_GAP)
+    local goldPx = hr.y1 + (S.MM_HEADER_H - TITLE_GOLD_INSET) * s
+    local cursorPx = hr.x1
+
+    local function FitTop(topPx, hPx)
+        local top = topPx
+        if top + hPx > goldPx then top = goldPx - hPx end
+        if top < hr.y1 then top = hr.y1 end
+        return top
     end
+
+    local cb = ShownBox(MM.channelPlate)
+    if cb then
+        local topPx = FitTop(linePx - cb.h / 2, cb.h)
+        if PlaceTitleItem("channel", MM.channelPlate, cursorPx, topPx, s) then
+            cursorPx = cursorPx + cb.w + CHANNEL_GAP * s
+        end
+    end
+
+    local tb = ShownBox(MM.timer)
+    if tb then
+        local topPx = FitTop(linePx - tb.h / 2, tb.h)
+        if PlaceTitleItem("timer", MM.timer, cursorPx, topPx, s) then
+            cursorPx = cursorPx + tb.w + TIMER_GAP * s
+        end
+    end
+
+    SetTitleIndent((cursorPx - hr.x1) / s)
 end
 
 local function LayoutTitleTimerStep(now)
@@ -1585,6 +1662,7 @@ end
 
 RestoreTimer = function()
     RestorePlacement(MM.timer, "timer")
+    RestorePlacement(MM.channelPlate, "channel")
     SetTitleIndent(0)
 end
 
@@ -1930,7 +2008,6 @@ end
 
 function S.MM_Refresh(forceTitle)
     HideNativePlate()
-    HideNativeFrame()
     if not (Valid(MM.square) or Valid(MM.circle)) then return end
     if not Valid(MM.header) then
         Kill(MM.header)

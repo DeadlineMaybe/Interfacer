@@ -719,6 +719,8 @@ S.AlignEventNotifications = function(customEvOrder, startLeftX)
                     local regInnerW = innerRestW or targetW
                     local regInnerH = innerRestH or targetH
                     table.insert(S.currentLeftWidgets, { name = n, btn = b, inner = inner, isEv = true, baseW = targetW, baseH = targetH, innerW = regInnerW, innerH = regInnerH })
+                    S.placedThisPass = S.placedThisPass or {}
+                    S.placedThisPass[b] = true
                 end
             end
         end

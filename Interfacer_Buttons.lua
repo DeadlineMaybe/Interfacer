@@ -52,7 +52,6 @@ S.AlignAllButtonsToCorners = function(customOrder)
     local leftActive, rightActive, inRight = {}, {}, false
 
     S.placedThisPass = {}
-
     local playerLevel = S.PlayerLevel()
     for _, n in ipairs(customOrder or S.order) do
         if n == S.RIGHT_HEADER_KEY then

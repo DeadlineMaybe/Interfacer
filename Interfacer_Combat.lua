@@ -690,12 +690,12 @@ end
 
 local function OnDamage(data)
     if type(data) ~= "table" then return end
-    local target = data.target
+    local target = data.targetId
     if target == nil then return end
     if not DisplayOn() then return end
 
     local incoming = IsOwnId(target)
-    if not incoming and not IsOwnId(data.source) then return end
+    if not incoming and not IsOwnId(data.sourceId) then return end
 
     local crit = data.isCritical == true
     local amount = tonumber(data.amount) or 0
@@ -729,7 +729,7 @@ local function OnHeal(data)
 
     local st = S.dmg
     if st then
-        local unitId, healerId = data.unitId, data.healerId
+        local unitId, healerId = data.targetId, data.sourceId
         local now = NowMs()
         local last = st.lastHeal
         if last and SameId(last.unitId, unitId) and SameId(last.healerId, healerId)
@@ -739,14 +739,14 @@ local function OnHeal(data)
         st.lastHeal = { unitId = unitId, healerId = healerId, heal = heal, at = now }
     end
 
-    if IsOwnId(data.unitId) then
+    if IsOwnId(data.targetId) then
         if not WantsMode("dmgInHealing", crit) then return end
-        Spawn(crit and "inHealCrit" or "inHeal", data.unitId, crit, value)
+        Spawn(crit and "inHealCrit" or "inHeal", data.targetId, crit, value)
         return
     end
-    if IsOwnId(data.healerId) then
+    if IsOwnId(data.sourceId) then
         if not WantsMode("dmgOutHealing", crit) then return end
-        local target = data.unitId
+        local target = data.targetId
         if target == nil and st then target = st.avatarId end
         Spawn(crit and "outHealCrit" or "outHeal", target, crit, value)
     end
@@ -771,13 +771,13 @@ local function OnProgress(data)
     Spawn("experience", st.avatarId, false, value, S.RusWString("опыта"), EXP_LIFT)
 end
 
-local HEAL_FILTER_FIELDS = { "unitId", "healerId" }
+local HEAL_FILTER_FIELDS = { "targetId", "sourceId" }
 
 local function UnregisterHealFilters()
     local st = S.dmg
     if not st or not common or not common.UnRegisterEventHandler then return end
     for key, filter in pairs(st.healFilters or {}) do
-        pcall(function() common.UnRegisterEventHandler(st.healHandler, "EVENT_HEALING_RECEIVED", filter) end)
+        pcall(function() common.UnRegisterEventHandler(st.healHandler, "EVENT_UNIT_HEAL_RECEIVED", filter) end)
         st.healFilters[key] = nil
     end
 end
@@ -792,9 +792,36 @@ local function RegisterHealFilters()
             if not st.healFilters[key] then
                 local filter = { [field] = id }
                 local ok = pcall(function()
-                    common.RegisterEventHandler(st.healHandler, "EVENT_HEALING_RECEIVED", filter)
+                    common.RegisterEventHandler(st.healHandler, "EVENT_UNIT_HEAL_RECEIVED", filter)
                 end)
                 if ok then st.healFilters[key] = filter end
+            end
+        end
+    end
+end
+
+local function UnregisterDamageFilters()
+    local st = S.dmg
+    if not st or not common or not common.UnRegisterEventHandler then return end
+    for key, filter in pairs(st.dmgFilters or {}) do
+        pcall(function() common.UnRegisterEventHandler(st.dmgHandler, "EVENT_UNIT_DAMAGE_RECEIVED", filter) end)
+        st.dmgFilters[key] = nil
+    end
+end
+
+local function RegisterDamageFilters()
+    local st = S.dmg
+    if not st or not common or not common.RegisterEventHandler then return end
+    st.dmgFilters = st.dmgFilters or {}
+    for _, id in ipairs(st.ownList or {}) do
+        for _, field in ipairs(HEAL_FILTER_FIELDS) do
+            local key = field .. ":" .. tostring(id)
+            if not st.dmgFilters[key] then
+                local filter = { [field] = id }
+                local ok = pcall(function()
+                    common.RegisterEventHandler(st.dmgHandler, "EVENT_UNIT_DAMAGE_RECEIVED", filter)
+                end)
+                if ok then st.dmgFilters[key] = filter end
             end
         end
     end
@@ -804,7 +831,11 @@ function S.DMG_RefreshUnits()
     if not S.dmg then return end
     RefreshOwnUnits()
     UnregisterHealFilters()
-    if DisplayOn() then RegisterHealFilters() end
+    UnregisterDamageFilters()
+    if DisplayOn() then
+        RegisterHealFilters()
+        RegisterDamageFilters()
+    end
 end
 
 function S.DMG_Init()
@@ -815,7 +846,9 @@ function S.DMG_Init()
     S.dmg = {
         all = {}, free = {}, pos = {}, skew = {}, noPos = {},
         healFilters = {},
-        healHandler = function(data) OnHeal(data) end
+        dmgFilters = {},
+        healHandler = function(data) OnHeal(data) end,
+        dmgHandler = function(data) OnDamage(data) end
     }
     RefreshOwnUnits()
 
@@ -823,7 +856,6 @@ function S.DMG_Init()
         pcall(function() common.RegisterEventHandler(fn, eventName) end)
     end
 
-    On("EVENT_UNIT_DAMAGE_RECEIVED", OnDamage)
     On("EVENT_AVATAR_PROGRESS_GAINED", OnProgress)
     On("EVENT_POS_CONVERTER_CHANGED", function() S.dmgScreen = nil end)
     On("EVENT_ACTIVE_PET_CHANGED", function() S.DMG_RefreshUnits() end)
@@ -842,8 +874,10 @@ function S.DMG_Apply()
     if on then
         RefreshOwnUnits()
         RegisterHealFilters()
+        RegisterDamageFilters()
     else
         UnregisterHealFilters()
+        UnregisterDamageFilters()
         for _, s in ipairs(S.dmg.all) do ReleaseSlot(s) end
     end
 end

@@ -100,12 +100,60 @@ local function BankOpen()
     return ok and value == true
 end
 
+
 local function Child(widget, name)
     if not Valid(widget) then return nil end
     local ok, child = pcall(function() return widget:GetChildUnchecked(name, true) end)
     if ok and Valid(child) then return child end
 end
 
+local function BankDiag(label, value)
+    if not (common and common.LogInfo) then return end
+    pcall(function() common.LogInfo("IFBANK ", tostring(label), " ", tostring(value)) end)
+end
+
+local function DumpBankTree(root, depth, out)
+    if not Valid(root) or depth > 7 or #out > 250 then return end
+    local okN, name = pcall(function() return root:GetName() end)
+    local okP, place = pcall(function() return root:GetPlacementPlain() end)
+    local okR, rect = pcall(function() return root:GetRealRect() end)
+    local okC, kids = pcall(function() return root:GetNamedChildren() end)
+    local details = { tostring(okN and name or "?") }
+    if okP and type(place) == "table" then
+        details[#details + 1] = "px=" .. tostring(place.posX) .. "," .. tostring(place.posY)
+        details[#details + 1] = "sx=" .. tostring(place.sizeX) .. "," .. tostring(place.sizeY)
+    end
+    if okR and type(rect) == "table" then
+        details[#details + 1] = "rect=" .. tostring(rect.x1) .. "," .. tostring(rect.y1) .. "," .. tostring(rect.x2) .. "," .. tostring(rect.y2)
+    end
+    local okV, vis = pcall(function() return root:IsVisible() end)
+    details[#details + 1] = "vis=" .. tostring(okV and vis or "?")
+    local childList = (okC and type(kids) == "table") and kids or {}
+    details[#details + 1] = "kids=" .. tostring(#childList)
+    out[#out + 1] = string.rep(" ", depth * 2) .. table.concat(details, " ")
+    for _, ch in pairs(childList) do DumpBankTree(ch, depth + 1, out) end
+end
+
+function S.BANK_Diagnose()
+    local ok, form = pcall(function() return common.GetAddonMainForm(BANK_FORM) end)
+    local root = (ok and Valid(form)) and form or stateMainForm
+    BankDiag("form", "name=" .. tostring(BANK_FORM) .. " found=" .. tostring(ok and Valid(form)) .. " using=" .. tostring(Valid(root)))
+    if Valid(root) then
+        local tree = {}
+        DumpBankTree(root, 0, tree)
+        for i = 1, #tree, 8 do
+            local chunk = {}
+            for j = i, math.min(i + 7, #tree) do chunk[#chunk + 1] = tree[j] end
+            BankDiag("tree" .. tostring(math.floor((i - 1) / 8) + 1), table.concat(chunk, " | "))
+        end
+    end
+    local parts = {}
+    for _, name in ipairs({ "MainPanel", "DepositeBoxContainer", "DepositeBoxContentInner", "wtMainPanel", "wtGuildStorage", "wtBank", "wtContainer", "wtTabs" }) do
+        local child = root and Child(root, name)
+        parts[#parts + 1] = name .. "=" .. tostring(Valid(child))
+    end
+    BankDiag("candidate-names", table.concat(parts, " "))
+end
 local function At(widget, index)
     if not Valid(widget) then return nil end
     local ok, child = pcall(function() return widget:At(index) end)
@@ -148,24 +196,32 @@ local function RealRect(widget)
     if ok and type(rect) == "table" then return rect end
 end
 
+local function FirstChild(widget, names)
+    for _, name in ipairs(names) do
+        local child = Child(widget, name)
+        if Valid(child) then return child end
+    end
+end
+
 local function GetParts()
     if not (common and common.GetAddonMainForm) then return nil end
     local ok, form = pcall(function() return common.GetAddonMainForm(BANK_FORM) end)
     if not (ok and Valid(form)) then return nil end
     local main = Child(form, "MainPanel")
     if not main then return nil end
-    local container = Child(main, "DepositeBoxContainer")
+    local container = FirstChild(main, { "Container", "DepositeBoxContainer" })
     if not container then return nil end
 
     local inner = At(container, 0)
     if not inner then inner = Child(form, "DepositeBoxContentInner") end
+    if not inner then inner = Child(container, "__Content") end
     if not inner then return nil end
     return form, main, container, inner
 end
 
-local function Smart(widget)
+local function Plain(widget)
     if not Valid(widget) then return nil end
-    local ok, placement = pcall(function() return widget:GetSmartPlacementPlain() end)
+    local ok, placement = pcall(function() return widget:GetPlacementPlain() end)
     if ok and type(placement) == "table" then return placement end
 end
 
@@ -177,12 +233,80 @@ local function Clone(t)
     return copy
 end
 
+local PLACEMENT_WRITABLE = { "alignX", "alignY", "posX", "posY", "highPosX", "highPosY", "sizeX", "sizeY" }
+local PLACEMENT_SET = {}
+for _, key in ipairs(PLACEMENT_WRITABLE) do PLACEMENT_SET[key] = true end
+
+local function AutoSizing(placement, axis)
+    if not placement then return false end
+    if axis == "X" then
+        if placement.minSizeX ~= nil or placement.maxSizeX ~= nil then return true end
+        return placement.alignX == WIDGET_ALIGN_BOTH
+    end
+    if placement.minSizeY ~= nil or placement.maxSizeY ~= nil then return true end
+    return placement.alignY == WIDGET_ALIGN_BOTH
+end
+
+local PLACE_DENIED = {}
+
+local function WriteSignature(write)
+    local keys = {}
+    for key in pairs(write) do keys[#keys + 1] = key end
+    table.sort(keys)
+    local parts = {}
+    for _, key in ipairs(keys) do
+        local value = write[key]
+        if type(value) == "number" then value = string.format("%.3f", value) end
+        parts[#parts + 1] = key .. "=" .. tostring(value)
+    end
+    return table.concat(parts, ",")
+end
+
 local function Place(widget, patch)
     if not Valid(widget) then return false end
-    local placement = Smart(widget)
-    if not placement then return false end
-    for key, value in pairs(patch) do placement[key] = value end
-    return pcall(function() widget:SetSmartPlacementPlain(placement) end)
+    local current = Plain(widget)
+    local write = {}
+    for key, value in pairs(patch) do
+        if PLACEMENT_SET[key] then write[key] = value end
+    end
+
+    local effective = {}
+    if current then
+        for key, value in pairs(current) do effective[key] = value end
+    end
+    for key, value in pairs(write) do effective[key] = value end
+
+    local alignX, alignY = effective.alignX, effective.alignY
+    if alignX == WIDGET_ALIGN_HIGH then
+        write.posX = nil
+    elseif alignX ~= WIDGET_ALIGN_BOTH then
+        write.highPosX = nil
+    end
+    if alignY == WIDGET_ALIGN_HIGH then
+        write.posY = nil
+    elseif alignY ~= WIDGET_ALIGN_BOTH then
+        write.highPosY = nil
+    end
+    if AutoSizing(effective, "X") then write.sizeX = nil end
+    if AutoSizing(effective, "Y") then write.sizeY = nil end
+
+    local empty = true
+    for _ in pairs(write) do empty = false break end
+    if empty then return true end
+
+    local signature = WriteSignature(write)
+    local denied = PLACE_DENIED[widget]
+    if denied and denied[signature] then return false end
+
+    local ok = pcall(function() widget:SetPlacementPlain(write) end)
+    if ok then
+        PLACE_DENIED[widget] = nil
+        return true
+    end
+    denied = PLACE_DENIED[widget] or {}
+    denied[signature] = true
+    PLACE_DENIED[widget] = denied
+    return false
 end
 
 local function Show(widget, visible)
@@ -198,7 +322,7 @@ local function SnapshotWidget(saved, widget)
     for _, entry in ipairs(saved.placements) do
         if entry.widget == widget then return end
     end
-    local placement = Smart(widget)
+    local placement = Plain(widget)
     if placement then
         saved.placements[#saved.placements + 1] = { widget = widget, placement = Clone(placement) }
     end
@@ -250,8 +374,14 @@ local function FindTitleWidget(form)
 end
 FindTitle = FindTitleWidget
 
+local SORT_BUTTON_NAMES = { "wtSort", "Sort", "SortButton", "Sorting", "SortSettings" }
+
 local function HeaderParts(form)
-    local sort = Child(form, "Sort")
+    local sort = nil
+    for _, name in ipairs(SORT_BUTTON_NAMES) do
+        local found = Child(form, name)
+        if Valid(found) then sort = found break end
+    end
     local strip = Valid(sort) and ParentOf(sort) or nil
     local title = Valid(strip) and Child(strip, "HeaderText") or nil
     if not Valid(title) then title = Child(form, "HeaderText") end
@@ -264,12 +394,17 @@ local function HeaderParts(form)
     return strip, title, sort
 end
 
-local LIST_BUTTON_NAMES = { "DropDown", "ListButtonBank" }
+local LIST_BUTTON_NAMES = { "wtDropDown", "DropDown", "ListButtonBank", "SortDropDown", "SortList", "ListButton" }
 
 local function FindListButton(form, strip, title)
     for _, name in ipairs(LIST_BUTTON_NAMES) do
         local found = Valid(strip) and Child(strip, name) or nil
         if not Valid(found) then found = Child(form, name) end
+        if Valid(found) then return found end
+    end
+    local panel = Child(form, "wtSortPanel") or Child(form, "SortPanel")
+    for _, name in ipairs(LIST_BUTTON_NAMES) do
+        local found = Valid(panel) and Child(panel, name) or nil
         if Valid(found) then return found end
     end
 end
@@ -291,6 +426,7 @@ local function Snapshot(form, main, container, inner, plates)
     if not saved or saved.form ~= form then
         saved = { form = form, plates = {}, placements = {}, backgrounds = {}, visibility = {} }
         S.bankOriginal = saved
+        PLACE_DENIED = {}
     end
     for _, widget in ipairs({ form, main, container, inner }) do
         SnapshotWidget(saved, widget)
@@ -308,10 +444,11 @@ local function Snapshot(form, main, container, inner, plates)
     end
 
     local strip, title, sort = HeaderParts(form)
-    local sorting = Child(form, "Sorting")
-    local close = Child(form, "ButtonClose")
+    local sorting = Child(form, "Sorting") or Child(form, "SortSettings")
+    local close = Child(form, "ButtonClose") or Child(main, "ButtonClose")
     local corner = Child(form, "GoldenCorner")
     saved.header = strip
+    saved.sorting = sorting
     for _, widget in ipairs({ strip, sort, sorting, close, corner }) do
         SnapshotWidget(saved, widget)
         SaveVisibility(saved, widget)
@@ -563,7 +700,7 @@ local function ApplyModern(form, main, container, inner, plates)
     local listBtn = FindListButton(form, strip, title)
 
     local function PlacementOf(widget)
-        return Valid(widget) and Smart(widget) or nil
+        return Valid(widget) and Plain(widget) or nil
     end
     local function WidthOf(place)
         local w = place and tonumber(place.sizeX) or nil
@@ -690,14 +827,22 @@ local function ApplyModern(form, main, container, inner, plates)
         end
     end
 
-    local sorting = Child(form, "Sorting")
+    local sorting = Child(form, "Sorting") or Child(form, "SortSettings")
     if Valid(sorting) then
         SetPriority(sorting, DROPDOWN_PRIORITY)
         pcall(function() sorting:SetClipContent(false) end)
     end
 
-    local close = Child(form, "ButtonClose")
+    local close = Child(form, "ButtonClose") or Child(main, "ButtonClose")
     if Valid(close) then Show(close, false) end
+    for _, child in ipairs(Children(main)) do
+        local name = NameOf(child)
+        if name and (name == "ButtonClose" or name == "Close" or name == "BtnClose"
+            or name == "CloseButton" or name == "Button_Close") then
+            SaveVisibility(saved, child)
+            Show(child, false)
+        end
+    end
     local corner = Child(form, "GoldenCorner")
     if Valid(corner) then
         Show(corner, true)
@@ -727,7 +872,7 @@ local function RestoreClassic()
     S.bankFrameDesc = nil
     if not saved then return end
     for _, entry in ipairs(saved.placements) do
-        if Valid(entry.widget) then pcall(function() entry.widget:SetSmartPlacementPlain(entry.placement) end) end
+        if Valid(entry.widget) then Place(entry.widget, entry.placement) end
     end
     for _, entry in ipairs(saved.backgrounds) do
         if Valid(entry.widget) and entry.textureRead then
@@ -740,6 +885,11 @@ local function RestoreClassic()
     end
     for _, entry in ipairs(saved.visibility) do
         Show(entry.widget, entry.visible)
+    end
+    local sorting = saved.sorting or Child(saved.form, "SortSettings") or Child(saved.form, "Sorting")
+    if Valid(sorting) then
+        Show(sorting, false)
+        pcall(function() sorting:SetPriority(0) end)
     end
     if Valid(saved.title) and saved.text then
         pcall(function() saved.title:SetVal("value", saved.text) end)
@@ -840,6 +990,10 @@ end
 
 function S.BANK_Tick()
     S.BANK_Refresh()
+    if BankOpen() and not S.bankDiagDone then
+        S.bankDiagDone = true
+        pcall(S.BANK_Diagnose)
+    end
 end
 
 function S.BANK_Init()
