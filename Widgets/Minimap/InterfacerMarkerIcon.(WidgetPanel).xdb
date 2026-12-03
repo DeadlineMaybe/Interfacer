@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WidgetPanel>
+	<Name>InterfacerMarkerIcon</Name>
+	<BackLayer href="InterfacerMarkerIconLayer.(WidgetLayerSimpleTexture).xdb#xpointer(/WidgetLayerSimpleTexture)" />
+	<Priority>3999</Priority>
+	<Placement>
+		<X>
+			<Align>WIDGET_ALIGN_LOW_ABS</Align>
+			<Pos>0</Pos>
+			<HighPos>0</HighPos>
+			<Size>18</Size>
+		</X>
+		<Y>
+			<Align>WIDGET_ALIGN_LOW_ABS</Align>
+			<Pos>0</Pos>
+			<HighPos>0</HighPos>
+			<Size>18</Size>
+		</Y>
+	</Placement>
+	<TransparentInput>true</TransparentInput>
+	<PickChildrenOnly>true</PickChildrenOnly>
+	<clipContent>false</clipContent>
+	<Visible>false</Visible>
+	<Enabled>true</Enabled>
+</WidgetPanel>

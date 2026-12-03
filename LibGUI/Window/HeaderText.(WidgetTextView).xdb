@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WidgetTextView>
+	<Name>HeaderText</Name>
+	<Placement>
+		<X>
+			<Align>WIDGET_ALIGN_BOTH</Align>
+			<Pos>48</Pos>
+			<HighPos>45</HighPos>
+		</X>
+		<Y>
+			<Pos>8</Pos>
+			<Size>22</Size>
+		</Y>
+	</Placement>
+	<TransparentInput>true</TransparentInput>
+	<FormatFileRef href="HeaderTextFormat.txt" />
+</WidgetTextView>

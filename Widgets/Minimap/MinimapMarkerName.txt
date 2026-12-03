@@ -1,0 +1,1 @@
+<body fontsize="14" color="0xffe6d2a2" shadow="1" alignx="left" aligny="middle"><r name="value"/></body>

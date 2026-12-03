@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WidgetGlideSlider>
+	<Placement>
+		<X>
+			<Size>21</Size>
+		</X>
+		<Y>
+			<Align>WIDGET_ALIGN_BOTH</Align>
+			<Pos>24</Pos>
+			<HighPos>25</HighPos>
+		</Y>
+	</Placement>
+	<discreteStep>64</discreteStep>
+	<sliderButton href="Container_SliderButton.(WidgetButton).xdb" />
+</WidgetGlideSlider>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WidgetPanel>
+    <Name>HoverSensor</Name>
+    <TransparentInput>true</TransparentInput>
+    <Visible>true</Visible>
+    <Enabled>true</Enabled>
+    <PickChildrenOnly>true</PickChildrenOnly>
+    <clipContent>false</clipContent>
+    <fade>1</fade>
+    <reactionOnPointing>hpm_panel_hover</reactionOnPointing>
+    <!-- The sensor reports pointing even while it is not clickable (that is what
+         forceReactionOnPointing is for). It is safe now that the sensor sits
+         BELOW the panel in the draw order: the panel and its buttons are picked
+         first, so the native yellow hover texture is drawn again. -->
+    <forceReactionOnPointing>hpm_panel_hover</forceReactionOnPointing>
+    <Placement>
+        <X><Align>WIDGET_ALIGN_BOTH</Align><Pos>0</Pos><HighPos>0</HighPos></X>
+        <Y><Align>WIDGET_ALIGN_BOTH</Align><Pos>0</Pos><HighPos>0</HighPos></Y>
+    </Placement>
+</WidgetPanel>

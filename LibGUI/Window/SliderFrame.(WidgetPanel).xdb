@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WidgetPanel>
+	<Name>SliderFrame</Name>
+	<BackLayer href="textures/SliderFrame.(WidgetLayerTiledTexture).xdb" />
+	<Placement>
+		<X>
+			<Align>WIDGET_ALIGN_HIGH</Align>
+			<HighPos>8</HighPos>
+			<Size>39</Size>
+		</X>
+		<Y>
+			<Align>WIDGET_ALIGN_BOTH</Align>
+			<Pos>40</Pos>
+			<HighPos>73</HighPos>
+		</Y>
+	</Placement>
+</WidgetPanel>

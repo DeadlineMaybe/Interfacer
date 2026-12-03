@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WidgetTextView>
+	<Name>MinimapMarkerName</Name>
+	<Placement>
+		<X>
+			<Align>WIDGET_ALIGN_LOW_ABS</Align>
+			<Pos>0</Pos>
+			<HighPos>0</HighPos>
+			<Size>160</Size>
+		</X>
+		<Y>
+			<Align>WIDGET_ALIGN_LOW_ABS</Align>
+			<Pos>0</Pos>
+			<HighPos>0</HighPos>
+			<Size>18</Size>
+		</Y>
+	</Placement>
+	<FormatFileRef href="MinimapMarkerName.txt" />
+	<TransparentInput>true</TransparentInput>
+	<Visible>false</Visible>
+	<Enabled>true</Enabled>
+</WidgetTextView>

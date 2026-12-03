@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UIRelatedWidgets>
+	<items>
+		<Item>
+			<name>MinimapHeader</name>
+			<widget href="MinimapHeader.(WidgetPanel).xdb" />
+		</Item>
+		<Item>
+			<name>MinimapMarkerName</name>
+			<widget href="MinimapMarkerName.(WidgetTextView).xdb" />
+		</Item>
+		<Item>
+			<name>InterfacerMarkerIcon</name>
+			<widget href="InterfacerMarkerIcon.(WidgetPanel).xdb" />
+		</Item>
+	</items>
+</UIRelatedWidgets>

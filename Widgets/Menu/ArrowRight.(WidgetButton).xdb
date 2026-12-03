@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WidgetButton>
+	<Name>ArrowRight</Name>
+	<Placement>
+		<X>
+			<Align>WIDGET_ALIGN_HIGH</Align>
+			<HighPos>0</HighPos>
+			<Size>36</Size>
+		</X>
+		<Y>
+			<Align>WIDGET_ALIGN_CENTER</Align>
+			<Size>24</Size>
+		</Y>
+	</Placement>
+	<IgnoreDblClick>true</IgnoreDblClick>
+	<reactionOnPointing>checkbox_over</reactionOnPointing>
+	<Variants>
+		<Item>
+			<LayerHighlight href="../../LibGUI/Controls/ControlSlider/Textures/ScrollSliderBtnHighlight.(WidgetLayerSimpleTexture).xdb" />
+			<StateNormal>
+				<LayerMain href="../../LibGUI/Controls/ControlSlider/Textures/ScrollSliderBtnNormal.(WidgetLayerSimpleTexture).xdb" />
+			</StateNormal>
+			<StatePushed>
+				<LayerMain href="../../LibGUI/Controls/ControlSlider/Textures/ScrollSliderBtnPressed.(WidgetLayerSimpleTexture).xdb" />
+			</StatePushed>
+			<Reaction>checkbox_click</Reaction>
+			<ReactionOnUp>true</ReactionOnUp>
+		</Item>
+	</Variants>
+</WidgetButton>

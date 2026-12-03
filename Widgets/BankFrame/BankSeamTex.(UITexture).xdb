@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<UITexture>
+	<mipSW>-1</mipSW>
+	<mipsNumber>1</mipsNumber>
+	<generateMipChain>false</generateMipChain>
+	<type>DXT5</type>
+	<width>512</width>
+	<height>8</height>
+	<realWidth>512</realWidth>
+	<realHeight>8</realHeight>
+	<disableLODControl>false</disableLODControl>
+	<alphaTex>true</alphaTex>
+	<binaryFileSize>122</binaryFileSize>
+	<binaryFile href="BankSeamTex.(UITexture).bin" />
+	<binaryFileSize2>0</binaryFileSize2>
+	<binaryFile2 href="" />
+	<sourceFile href="BankSeamTex.png" />
+	<sourceFileCRC>0</sourceFileCRC>
+	<wrap>false</wrap>
+	<atlasPart>false</atlasPart>
+	<pool>UNDEFINED</pool>
+</UITexture>

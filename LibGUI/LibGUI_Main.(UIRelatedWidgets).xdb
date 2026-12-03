@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UIRelatedWidgets>
+	<items>
+		<Item>
+			<name>HoverSensor</name>
+			<widget href="../Widgets/HoverSensor.(WidgetPanel).xdb" />
+		</Item>
+		<Item>
+			<name>ControlCheckBox</name>
+			<widget href="Controls/ControlCheckBox/ControlCheckBox.(WidgetPanel).xdb" />
+		</Item>
+		<Item>
+			<name>ControlColor</name>
+			<widget href="Controls/ControlColor/ControlColor.(WidgetPanel).xdb" />
+		</Item>
+		<Item>
+			<name>ControlSlider</name>
+			<widget href="Controls/ControlSlider/ControlSlider.(WidgetPanel).xdb" />
+		</Item>
+		<Item>
+			<name>ContainerBase</name>
+			<widget href="Controls/ContainerBase/ContainerBase.(WidgetPanel).xdb" />
+		</Item>
+		<Item>
+			<name>ContainerGroup</name>
+			<widget href="Controls/ContainerGroup/ContainerGroup.(WidgetPanel).xdb" />
+		</Item>
+	</items>
+</UIRelatedWidgets>

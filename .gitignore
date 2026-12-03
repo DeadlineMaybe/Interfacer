@@ -1,0 +1,19 @@
+# Логи и отчёты игры
+*.log
+mods.txt
+
+# Временные файлы Windows
+Thumbs.db
+desktop.ini
+*.tmp
+
+# Файлы IDE и редакторов
+.vscode/
+.idea/
+*.swp
+*~
+
+# Резервные копии
+*.bak
+*.orig
+*_backup*

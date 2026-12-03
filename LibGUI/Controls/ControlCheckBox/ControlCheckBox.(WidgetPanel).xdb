@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WidgetPanel>
+	<Name>ControlCheckBox</Name>
+	<Children>
+		<Item href="Button.(WidgetButton).xdb" />
+		<Item href="Label.(WidgetTextView).xdb" />
+	</Children>
+	<BackLayer href="../Textures/OptionFrame.(WidgetLayerTiledTexture).xdb" />
+	<Placement>
+		<X>
+			<Align>WIDGET_ALIGN_BOTH</Align>
+		</X>
+		<Y>
+			<Size>32</Size>
+		</Y>
+	</Placement>
+</WidgetPanel>

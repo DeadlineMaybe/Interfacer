@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WidgetPanel>
+	<Name>MainFrame</Name>
+	<BackLayer href="textures/MainFrame.(WidgetLayerTiledTexture).xdb" />
+	<Placement>
+		<X>
+			<Align>WIDGET_ALIGN_BOTH</Align>
+		</X>
+		<Y>
+			<Align>WIDGET_ALIGN_BOTH</Align>
+			<HighPos>23</HighPos>
+		</Y>
+	</Placement>
+</WidgetPanel>

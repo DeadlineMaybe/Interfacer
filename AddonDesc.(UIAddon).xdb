@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UIAddon>
+	<Name>Interfacer</Name>
+	<AutoStart>true</AutoStart>
+	<ScriptFileRefs>
+		<Item href="LibDnDMod.lua"/>
+		<Item href="Interfacer_Core.lua"/>
+		<Item href="Interfacer_PinMenu.lua"/>
+		<Item href="Interfacer_Panels.lua"/>
+		<Item href="Interfacer_Buttons.lua"/>
+		<Item href="Interfacer_Fps.lua"/>
+		<Item href="Interfacer_Combat.lua"/>
+		<Item href="Interfacer_Minimap.lua"/>
+		<Item href="Interfacer_MinimapIcons.lua"/>
+		<Item href="Interfacer_Gui.lua"/>
+		<Item href="Interfacer_Effects.lua"/>
+		<Item href="Interfacer_Bank.lua"/>
+		<Item href="Interfacer_ActionBarGuard.lua"/>
+		<Item href="Interfacer_SparkName.lua"/>
+		<Item href="ScriptInterfacer.lua"/>
+	</ScriptFileRefs>
+	<Form href="Widgets/MainForm.(WidgetForm).xdb"/>
+	<widgetGroups>
+		<Item>
+			<groupName>LibGUI_Main</groupName>
+			<widgets href="LibGUI/LibGUI_Main.(UIRelatedWidgets).xdb"/>
+		</Item>
+		<Item>
+			<groupName>LibGUI_Window</groupName>
+			<widgets href="LibGUI/LibGUI_Window.(UIRelatedWidgets).xdb"/>
+		</Item>
+		<Item>
+			<groupName>MinimapWidgets</groupName>
+			<widgets href="Widgets/Minimap/MinimapWidgets.(UIRelatedWidgets).xdb"/>
+		</Item>
+		<Item>
+			<groupName>MenuWidgets</groupName>
+			<widgets href="Widgets/Menu/MenuWidgets.(UIRelatedWidgets).xdb"/>
+		</Item>
+		<Item>
+			<groupName>DamageTextWidgets</groupName>
+			<widgets href="Widgets/DamageText/DamageTextWidgets.(UIRelatedWidgets).xdb"/>
+		</Item>
+		<Item>
+			<groupName>BankFrameWidgets</groupName>
+			<widgets href="Widgets/BankFrame/BankFrameWidgets.(UIRelatedWidgets).xdb"/>
+		</Item>
+	</widgetGroups>
+	<texturesGroups>
+		<Item>
+			<groupName>PlayerClasses</groupName>
+			<textures href="Widgets/Textures/PlayerClasses.(UIRelatedTextures).xdb"/>
+		</Item>
+		<Item>
+			<groupName>BankTextures</groupName>
+			<textures href="Widgets/BankTextures/BankTextures.(UIRelatedTextures).xdb"/>
+		</Item>
+	</texturesGroups>
+</UIAddon>

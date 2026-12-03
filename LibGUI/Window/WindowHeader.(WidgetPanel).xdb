@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WidgetPanel>
+	<Name>WindowHeader</Name>
+	<Priority>250</Priority>
+	<Children>
+		<Item href="HeaderText.(WidgetTextView).xdb" />
+	</Children>
+	<BackLayer href="textures/TiledHeader.(WidgetLayerTiledTexture).xdb" />
+	<Placement>
+		<X>
+			<Align>WIDGET_ALIGN_BOTH</Align>
+			<Pos>134</Pos>
+			<HighPos>144</HighPos>
+		</X>
+		<Y>
+			<Pos>-12</Pos>
+			<Size>44</Size>
+		</Y>
+	</Placement>
+</WidgetPanel>

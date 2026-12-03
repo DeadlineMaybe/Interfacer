@@ -1,0 +1,1 @@
+<body fontsize="26" color="0xFFFFDC4D" outline="2" outlinecolor="0xFF000000" shadow="1" shadowcolor="0xB0000000" alignx="center" aligny="middle"><r name="value"/><sup> <r name="extra"/></sup></body>

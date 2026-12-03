@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WidgetGlideScrollBar>
+	<Placement>
+		<X>
+			<Align>WIDGET_ALIGN_HIGH</Align>
+			<HighPos>3</HighPos>
+			<Size>21</Size>
+		</X>
+		<Y>
+			<Align>WIDGET_ALIGN_BOTH</Align>
+			<Pos>13</Pos>
+			<HighPos>4</HighPos>
+		</Y>
+	</Placement>
+	<slider href="Container_Slider.(WidgetGlideSlider).xdb" />
+	<decButton href="Container_DecButton.(WidgetButton).xdb" />
+	<incButton href="Container_IncButton.(WidgetButton).xdb" />
+</WidgetGlideScrollBar>

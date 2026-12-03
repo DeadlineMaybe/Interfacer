@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WidgetDiscreteSlider>
+	<Name>Slider</Name>
+	<BackLayer href="../Textures/ContentFrame.(WidgetLayerTiledTexture).xdb" />
+	<Placement>
+		<X>
+			<Align>WIDGET_ALIGN_HIGH</Align>
+			<HighPos>25</HighPos>
+			<Size>236</Size>
+		</X>
+		<Y>
+			<Align>WIDGET_ALIGN_CENTER</Align>
+			<Size>16</Size>
+		</Y>
+	</Placement>
+	<clipContent>false</clipContent>
+	<reactionOnPointing>slider_over</reactionOnPointing>
+	<stepsCount>9</stepsCount>
+	<sliderButton href="Slider_Button.(WidgetButton).xdb" />
+	<moveArrangement>WIDGETS_ARRANGEMENT_L2R</moveArrangement>
+	<reactionChanged>slider_change</reactionChanged>
+</WidgetDiscreteSlider>

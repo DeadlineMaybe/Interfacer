@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UIRelatedTextures>
+	<Items>
+		<Item>
+			<name>ShelfFrame</name>
+			<textureItem href="ShelfFrame.(UISingleTexture).xdb#xpointer(/UISingleTexture)" />
+		</Item>
+		<Item>
+			<name>Empty</name>
+			<textureItem href="Empty.(UISingleTexture).xdb#xpointer(/UISingleTexture)" />
+		</Item>
+	</Items>
+</UIRelatedTextures>

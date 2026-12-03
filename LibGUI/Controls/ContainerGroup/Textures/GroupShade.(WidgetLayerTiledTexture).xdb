@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WidgetLayerTiledTexture>
+	<flatPlacement>false</flatPlacement>
+	<lazyLoad>false</lazyLoad>
+	<Color>0x2dffffff</Color>
+	<Grayed>false</Grayed>
+	<BlendEffect>BLEND_EFFECT_MULTIPLY</BlendEffect>
+	<textureItem href="GroupShade.(UISingleTexture).xdb" />
+	<Layout>
+		<LeftX>8</LeftX>
+		<MiddleX>64</MiddleX>
+		<RightX>8</RightX>
+		<TopY>5</TopY>
+		<MiddleY>64</MiddleY>
+		<BottomY>5</BottomY>
+	</Layout>
+	<layoutTypeX>WIDGET_LAYER_TILED_LAYOUT_TYPE_SCALED</layoutTypeX>
+	<layoutTypeY>WIDGET_LAYER_TILED_LAYOUT_TYPE_SCALED</layoutTypeY>
+</WidgetLayerTiledTexture>

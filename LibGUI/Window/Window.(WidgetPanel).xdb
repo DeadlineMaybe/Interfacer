@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WidgetPanel>
+	<Name>Window</Name>
+	<Children>
+		<Item href="MainFrame.(WidgetPanel).xdb" />
+		<Item href="SliderFrame.(WidgetPanel).xdb" />
+		<Item href="WindowHeader.(WidgetPanel).xdb" />
+		<Item href="GoldenCorner.(WidgetPanel).xdb" />
+		<Item href="Container.(WidgetScrollableContainer).xdb" />
+	</Children>
+	<Placement>
+		<X>
+			<Align>WIDGET_ALIGN_CENTER</Align>
+			<Size>730</Size>
+		</X>
+		<Y>
+			<Align>WIDGET_ALIGN_CENTER</Align>
+			<Pos>12</Pos>
+			<Size>651</Size>
+		</Y>
+	</Placement>
+	<Visible>false</Visible>
+	<PickChildrenOnly>true</PickChildrenOnly>
+	<clipContent>false</clipContent>
+</WidgetPanel>

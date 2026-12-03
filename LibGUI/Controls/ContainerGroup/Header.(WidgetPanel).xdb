@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WidgetPanel>
+	<Name>Header</Name>
+	<Children>
+		<Item href="Label.(WidgetTextView).xdb" />
+	</Children>
+	<BackLayer href="Textures/GroupLabel.(WidgetLayerTiledTexture).xdb" />
+	<Placement>
+		<X>
+			<Align>WIDGET_ALIGN_CENTER</Align>
+			<Sizing>WIDGET_SIZING_CHILDREN</Sizing>
+		</X>
+		<Y>
+			<Pos>3</Pos>
+			<Size>26</Size>
+		</Y>
+		<sizingWidgets>
+			<Item href="Label.(WidgetTextView).xdb" />
+		</sizingWidgets>
+	</Placement>
+</WidgetPanel>

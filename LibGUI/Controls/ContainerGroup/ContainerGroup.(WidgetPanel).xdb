@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WidgetPanel>
+	<Name>ContainerGroup</Name>
+	<Children>
+		<Item href="Header.(WidgetPanel).xdb" />
+		<Item href="Container.(WidgetPanel).xdb" />
+	</Children>
+	<BackLayer href="Textures/GroupFrame.(WidgetLayerTiledTexture).xdb" />
+	<FrontLayer href="Textures/GroupShade.(WidgetLayerTiledTexture).xdb" />
+	<Placement>
+		<X>
+			<Align>WIDGET_ALIGN_BOTH</Align>
+		</X>
+		<Y>
+			<Size>36</Size>
+		</Y>
+	</Placement>
+	<PickChildrenOnly>true</PickChildrenOnly>
+</WidgetPanel>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WidgetScrollableContainer>
+	<Name>Container</Name>
+	<Placement>
+		<X>
+			<Align>WIDGET_ALIGN_BOTH</Align>
+			<Pos>32</Pos>
+			<HighPos>13</HighPos>
+		</X>
+		<Y>
+			<Align>WIDGET_ALIGN_BOTH</Align>
+			<Pos>45</Pos>
+			<HighPos>85</HighPos>
+		</Y>
+	</Placement>
+	<border href="Container_Border.(WidgetPanel).xdb" />
+	<scrollBar href="Container_ScrollBar.(WidgetGlideScrollBar).xdb" />
+</WidgetScrollableContainer>

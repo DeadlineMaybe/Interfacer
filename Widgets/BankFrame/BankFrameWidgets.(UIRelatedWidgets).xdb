@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UIRelatedWidgets>
+	<items>
+		<Item>
+			<name>BankFrame</name>
+			<widget href="BankFrame.(WidgetPanel).xdb" />
+		</Item>
+	</items>
+</UIRelatedWidgets>

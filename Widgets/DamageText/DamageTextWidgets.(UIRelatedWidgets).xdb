@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UIRelatedWidgets>
+	<items>
+		<Item>
+			<name>DamageRoot</name>
+			<widget href="DamageRoot.(WidgetPanel).xdb" />
+		</Item>
+		<Item>
+			<name>DamageText</name>
+			<widget href="DamageText.(WidgetTextView).xdb" />
+		</Item>
+	</items>
+</UIRelatedWidgets>
