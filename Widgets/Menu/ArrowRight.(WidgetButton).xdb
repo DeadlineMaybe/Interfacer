@@ -5,11 +5,11 @@
 		<X>
 			<Align>WIDGET_ALIGN_HIGH</Align>
 			<HighPos>0</HighPos>
-			<Size>36</Size>
+			<Size>26</Size>
 		</X>
 		<Y>
 			<Align>WIDGET_ALIGN_CENTER</Align>
-			<Size>24</Size>
+			<Size>26</Size>
 		</Y>
 	</Placement>
 	<IgnoreDblClick>true</IgnoreDblClick>
@@ -18,10 +18,10 @@
 		<Item>
 			<LayerHighlight href="../../LibGUI/Controls/ControlSlider/Textures/ScrollSliderBtnHighlight.(WidgetLayerSimpleTexture).xdb" />
 			<StateNormal>
-				<LayerMain href="../../LibGUI/Controls/ControlSlider/Textures/ScrollSliderBtnNormal.(WidgetLayerSimpleTexture).xdb" />
+				<LayerMain href="ArrowRightNormal.(WidgetLayerSimpleTexture).xdb" />
 			</StateNormal>
 			<StatePushed>
-				<LayerMain href="../../LibGUI/Controls/ControlSlider/Textures/ScrollSliderBtnPressed.(WidgetLayerSimpleTexture).xdb" />
+				<LayerMain href="ArrowRightPressed.(WidgetLayerSimpleTexture).xdb" />
 			</StatePushed>
 			<Reaction>checkbox_click</Reaction>
 			<ReactionOnUp>true</ReactionOnUp>

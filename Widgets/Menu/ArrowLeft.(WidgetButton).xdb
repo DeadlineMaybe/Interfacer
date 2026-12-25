@@ -4,12 +4,12 @@
 	<Placement>
 		<X>
 			<Align>WIDGET_ALIGN_HIGH</Align>
-			<HighPos>344</HighPos>
-			<Size>36</Size>
+			<HighPos>330</HighPos>
+			<Size>26</Size>
 		</X>
 		<Y>
 			<Align>WIDGET_ALIGN_CENTER</Align>
-			<Size>24</Size>
+			<Size>26</Size>
 		</Y>
 	</Placement>
 	<IgnoreDblClick>true</IgnoreDblClick>

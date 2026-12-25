@@ -39,6 +39,8 @@ local BUTTON_PRIORITY = 210
 
 local DROPDOWN_PRIORITY = 320
 
+local CLOSE_PRIORITY = 230
+
 local SEAM_PRIORITY = 102
 
 local ARROW_NAMES = {
@@ -100,60 +102,12 @@ local function BankOpen()
     return ok and value == true
 end
 
-
 local function Child(widget, name)
     if not Valid(widget) then return nil end
     local ok, child = pcall(function() return widget:GetChildUnchecked(name, true) end)
     if ok and Valid(child) then return child end
 end
 
-local function BankDiag(label, value)
-    if not (common and common.LogInfo) then return end
-    pcall(function() common.LogInfo("IFBANK ", tostring(label), " ", tostring(value)) end)
-end
-
-local function DumpBankTree(root, depth, out)
-    if not Valid(root) or depth > 7 or #out > 250 then return end
-    local okN, name = pcall(function() return root:GetName() end)
-    local okP, place = pcall(function() return root:GetPlacementPlain() end)
-    local okR, rect = pcall(function() return root:GetRealRect() end)
-    local okC, kids = pcall(function() return root:GetNamedChildren() end)
-    local details = { tostring(okN and name or "?") }
-    if okP and type(place) == "table" then
-        details[#details + 1] = "px=" .. tostring(place.posX) .. "," .. tostring(place.posY)
-        details[#details + 1] = "sx=" .. tostring(place.sizeX) .. "," .. tostring(place.sizeY)
-    end
-    if okR and type(rect) == "table" then
-        details[#details + 1] = "rect=" .. tostring(rect.x1) .. "," .. tostring(rect.y1) .. "," .. tostring(rect.x2) .. "," .. tostring(rect.y2)
-    end
-    local okV, vis = pcall(function() return root:IsVisible() end)
-    details[#details + 1] = "vis=" .. tostring(okV and vis or "?")
-    local childList = (okC and type(kids) == "table") and kids or {}
-    details[#details + 1] = "kids=" .. tostring(#childList)
-    out[#out + 1] = string.rep(" ", depth * 2) .. table.concat(details, " ")
-    for _, ch in pairs(childList) do DumpBankTree(ch, depth + 1, out) end
-end
-
-function S.BANK_Diagnose()
-    local ok, form = pcall(function() return common.GetAddonMainForm(BANK_FORM) end)
-    local root = (ok and Valid(form)) and form or stateMainForm
-    BankDiag("form", "name=" .. tostring(BANK_FORM) .. " found=" .. tostring(ok and Valid(form)) .. " using=" .. tostring(Valid(root)))
-    if Valid(root) then
-        local tree = {}
-        DumpBankTree(root, 0, tree)
-        for i = 1, #tree, 8 do
-            local chunk = {}
-            for j = i, math.min(i + 7, #tree) do chunk[#chunk + 1] = tree[j] end
-            BankDiag("tree" .. tostring(math.floor((i - 1) / 8) + 1), table.concat(chunk, " | "))
-        end
-    end
-    local parts = {}
-    for _, name in ipairs({ "MainPanel", "DepositeBoxContainer", "DepositeBoxContentInner", "wtMainPanel", "wtGuildStorage", "wtBank", "wtContainer", "wtTabs" }) do
-        local child = root and Child(root, name)
-        parts[#parts + 1] = name .. "=" .. tostring(Valid(child))
-    end
-    BankDiag("candidate-names", table.concat(parts, " "))
-end
 local function At(widget, index)
     if not Valid(widget) then return nil end
     local ok, child = pcall(function() return widget:At(index) end)
@@ -249,6 +203,18 @@ end
 
 local PLACE_DENIED = {}
 
+local PLACE_AXIS = {}
+
+local function ApplyAxisMask(write, flags)
+    if not flags then return end
+    if flags.noY or flags.noPosY then
+        write.posY, write.highPosY = nil, nil
+    end
+    if flags.noY then
+        write.sizeY, write.alignY = nil, nil
+    end
+end
+
 local function WriteSignature(write)
     local keys = {}
     for key in pairs(write) do keys[#keys + 1] = key end
@@ -290,6 +256,8 @@ local function Place(widget, patch)
     if AutoSizing(effective, "X") then write.sizeX = nil end
     if AutoSizing(effective, "Y") then write.sizeY = nil end
 
+    ApplyAxisMask(write, PLACE_AXIS[widget])
+
     local empty = true
     for _ in pairs(write) do empty = false break end
     if empty then return true end
@@ -298,11 +266,21 @@ local function Place(widget, patch)
     local denied = PLACE_DENIED[widget]
     if denied and denied[signature] then return false end
 
-    local ok = pcall(function() widget:SetPlacementPlain(write) end)
+    local ok, err = pcall(function() widget:SetPlacementPlain(write) end)
     if ok then
         PLACE_DENIED[widget] = nil
         return true
     end
+
+    local msg = tostring(err)
+    if string.find(msg, "placementY", 1, true)
+        or string.find(msg, "PlacementXY", 1, true) then
+        local flags = PLACE_AXIS[widget] or {}
+        flags.noY = true
+        PLACE_AXIS[widget] = flags
+        return false
+    end
+
     denied = PLACE_DENIED[widget] or {}
     denied[signature] = true
     PLACE_DENIED[widget] = denied
@@ -351,6 +329,18 @@ local function SaveVisibility(saved, widget)
     local visible = IsVisible(widget)
     if visible ~= nil then
         saved.visibility[#saved.visibility + 1] = { widget = widget, visible = visible }
+    end
+end
+
+local function SavePriority(saved, widget)
+    if not Valid(widget) then return end
+    if not saved.priorities then saved.priorities = {} end
+    for _, entry in ipairs(saved.priorities) do
+        if entry.widget == widget then return end
+    end
+    local ok, value = pcall(function() return widget:GetPriority() end)
+    if ok and type(value) == "number" then
+        saved.priorities[#saved.priorities + 1] = { widget = widget, value = value }
     end
 end
 
@@ -424,9 +414,10 @@ end
 local function Snapshot(form, main, container, inner, plates)
     local saved = S.bankOriginal
     if not saved or saved.form ~= form then
-        saved = { form = form, plates = {}, placements = {}, backgrounds = {}, visibility = {} }
+        saved = { form = form, plates = {}, placements = {}, backgrounds = {}, visibility = {}, priorities = {} }
         S.bankOriginal = saved
         PLACE_DENIED = {}
+        PLACE_AXIS = {}
     end
     for _, widget in ipairs({ form, main, container, inner }) do
         SnapshotWidget(saved, widget)
@@ -452,7 +443,12 @@ local function Snapshot(form, main, container, inner, plates)
     for _, widget in ipairs({ strip, sort, sorting, close, corner }) do
         SnapshotWidget(saved, widget)
         SaveVisibility(saved, widget)
+        SavePriority(saved, widget)
     end
+    for _, widget in ipairs({ form, main, container, inner }) do
+        SavePriority(saved, widget)
+    end
+    if Valid(title) then SavePriority(saved, title) end
     if Valid(title) and not Valid(saved.title) then
         saved.title = title
         local ok, value = pcall(function() return title:GetWString() end)
@@ -647,6 +643,11 @@ local function ApplyModern(form, main, container, inner, plates)
     if #plates < 1 then return false end
     Snapshot(form, main, container, inner, plates)
     local saved = S.bankOriginal
+    if Valid(inner) then
+        local flags = PLACE_AXIS[inner] or {}
+        flags.noY = true
+        PLACE_AXIS[inner] = flags
+    end
     local rows = #plates
     local gridH = rows * ROW_H
 
@@ -670,7 +671,7 @@ local function ApplyModern(form, main, container, inner, plates)
         posX = BORDER, posY = gridTop, highPosX = 0, highPosY = 0,
         sizeX = CONTAINER_W, sizeY = gridH
     })
-    Place(inner, { sizeX = ROW_W, sizeY = gridH })
+    Place(inner, { sizeX = ROW_W })
 
     pcall(function() form:SetClipContent(false) end)
     pcall(function() main:SetClipContent(false) end)
@@ -827,31 +828,35 @@ local function ApplyModern(form, main, container, inner, plates)
         end
     end
 
-    local sorting = Child(form, "Sorting") or Child(form, "SortSettings")
-    if Valid(sorting) then
-        SetPriority(sorting, DROPDOWN_PRIORITY)
-        pcall(function() sorting:SetClipContent(false) end)
+    local closeBtn = Child(form, "ButtonClose") or Child(main, "ButtonClose")
+    if Valid(closeBtn) then
+        SaveVisibility(saved, closeBtn)
+        Show(closeBtn, false)
     end
-
-    local close = Child(form, "ButtonClose") or Child(main, "ButtonClose")
-    if Valid(close) then Show(close, false) end
     for _, child in ipairs(Children(main)) do
-        local name = NameOf(child)
-        if name and (name == "ButtonClose" or name == "Close" or name == "BtnClose"
-            or name == "CloseButton" or name == "Button_Close") then
+        local nm = NameOf(child)
+        if nm and (nm == "ButtonClose" or nm == "Close" or nm == "BtnClose"
+            or nm == "CloseButton" or nm == "Button_Close") then
             SaveVisibility(saved, child)
             Show(child, false)
         end
     end
+
     local corner = Child(form, "GoldenCorner")
     if Valid(corner) then
         Show(corner, true)
-        SetPriority(corner, PLATE_PRIORITY)
+        SetPriority(corner, CLOSE_PRIORITY)
         Place(corner, {
             alignX = WIDGET_ALIGN_HIGH, alignY = WIDGET_ALIGN_LOW,
             highPosX = 0, highPosY = 0, posX = 0, posY = 0,
             sizeX = 52, sizeY = 52
         })
+    end
+
+    local sortingSort = Child(form, "Sorting") or Child(form, "SortSettings")
+    if Valid(sortingSort) then
+        SetPriority(sortingSort, DROPDOWN_PRIORITY)
+        pcall(function() sortingSort:SetClipContent(false) end)
     end
 
     HideScrollArrows(saved, container)
@@ -886,11 +891,42 @@ local function RestoreClassic()
     for _, entry in ipairs(saved.visibility) do
         Show(entry.widget, entry.visible)
     end
-    local sorting = saved.sorting or Child(saved.form, "SortSettings") or Child(saved.form, "Sorting")
+    for _, entry in ipairs(saved.priorities or {}) do
+        if Valid(entry.widget) then
+            pcall(function() entry.widget:SetPriority(entry.value) end)
+        end
+    end
+    local form = saved.form
+    local main = Child(form, "MainPanel")
+    for _, host in ipairs({ form, main }) do
+        if Valid(host) then
+            for _, child in ipairs(Children(host)) do
+                local nm = NameOf(child)
+                if nm and (nm == "ButtonClose" or nm == "Close" or nm == "BtnClose"
+                    or nm == "CloseButton" or nm == "Button_Close") then
+                    Show(child, true)
+                end
+            end
+        end
+    end
+    local corner = Child(form, "GoldenCorner")
+    if Valid(corner) then Show(corner, false) end
+
+    local strip, title, sort = HeaderParts(form)
+    for _, widget in ipairs({ strip, title, sort }) do
+        if Valid(widget) then Show(widget, true) end
+    end
+    if Valid(strip) then
+        for _, child in ipairs(Children(strip)) do
+            Show(child, true)
+        end
+    end
+    local sorting = saved.sorting or Child(form, "SortSettings") or Child(form, "Sorting")
     if Valid(sorting) then
         Show(sorting, false)
-        pcall(function() sorting:SetPriority(0) end)
+        pcall(function() sorting:SetClipContent(false) end)
     end
+
     if Valid(saved.title) and saved.text then
         pcall(function() saved.title:SetVal("value", saved.text) end)
         local ok, tag = pcall(function() return saved.title:GetDefaultTag() end)
@@ -970,30 +1006,24 @@ function S.BANK_Refresh()
     end
     if S.bankApplying then return end
     S.bankApplying = true
-    local ok, err = pcall(function()
+    pcall(function()
+
         S.bankOpen = true
         local form, main, container, inner = GetParts()
         if not Valid(form) then return end
         local plates = Children(inner)
         if #plates < 1 then return end
+        local key = RowsKey(plates)
+        if S.bankKey == key then return end
         ApplyModern(form, main, container, inner, plates)
-        S.bankKey = RowsKey(plates)
+        S.bankKey = key
     end)
     S.bankApplying = false
-    if not ok and S.bankErrorLogged ~= tostring(err) then
-        S.bankErrorLogged = tostring(err)
-        if common and common.LogError then
-            pcall(function() common.LogError("Interfacer", "bank layout: ", tostring(err)) end)
-        end
-    end
 end
 
 function S.BANK_Tick()
+    S.bankDirty = false
     S.BANK_Refresh()
-    if BankOpen() and not S.bankDiagDone then
-        S.bankDiagDone = true
-        pcall(S.BANK_Diagnose)
-    end
 end
 
 function S.BANK_Init()
@@ -1006,7 +1036,7 @@ function S.BANK_Init()
     pcall(function()
         common.RegisterEventHandler(function(params)
             if not (params and params.slotType == ITEM_CONT_DEPOSITE) then return end
-            S.BANK_Refresh()
+            S.bankDirty = true
         end, "EVENT_CONTAINER_CHANGED")
     end)
     pcall(ArmShowNotification)

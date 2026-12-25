@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UIRelatedWidgets>
+	<items>
+		<Item>
+			<name>ClassPanelBackdrop</name>
+			<widget href="ClassPanelBackdrop.(WidgetPanel).xdb" />
+		</Item>
+		<Item>
+			<name>ClassPanelBackdropDruid</name>
+			<widget href="ClassPanelBackdropDruid.(WidgetPanel).xdb" />
+		</Item>
+	</items>
+</UIRelatedWidgets>

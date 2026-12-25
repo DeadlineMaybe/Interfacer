@@ -14,6 +14,7 @@ local LIFT = 40
 local NAME_FALLBACK_W = 90
 
 local POLL_MS = 0
+local SPARK_MIN_STEP_MS = 50
 local MAX_ROWS = 24
 
 local CLASS_TINT_FALLBACK = { r = 1.0, g = 1.0, b = 1.0, a = 1.0 }
@@ -378,11 +379,9 @@ function S.SPARK_FrameStep()
     end
     hiddenOnce = false
 
-    if POLL_MS > 0 then
-        local now = NowMs()
-        if now - lastPoll < POLL_MS then return end
-        lastPoll = now
-    end
+    local now = NowMs()
+    if now - (lastPoll or 0) < SPARK_MIN_STEP_MS then return end
+    lastPoll = now
 
     local n = 0
     for i = 1, #targets do

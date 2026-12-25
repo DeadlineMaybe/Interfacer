@@ -5,6 +5,12 @@ Global("Interfacer_S", {
         autoHidePanels = true,
         hideQuestPanel = true,
         hideEmotesPanel = true,
+        hideRaidPanel = true,
+        actionBarLocked = false,
+        classPanelMode = "classic",
+        spellPanelMode = "classic",
+        hideSoulExpPanel = false,
+        hideCharExpPanel = false,
         showFpsPing = true,
 
         showSparkName = true,
@@ -23,7 +29,7 @@ Global("Interfacer_S", {
         dmgInHealing = "on",
         dmgExperience = "on"
     },
-    panelHoverState = { left = false, right = false, quest = false, emotes = false },
+    panelHoverState = { left = false, right = false, quest = false, emotes = false, raid = false },
     currentLeftWidgets = {}, currentRightWidgets = {},
     hoverSensorsReady = false,
     isFrameHandlerRegistered = false,
@@ -32,6 +38,7 @@ Global("Interfacer_S", {
 
     isMenuBuilt = false,
     isGenGroupExpanded = true,
+    isPnlGroupExpanded = true,
     isGroupExpanded = true,
     isEvGroupExpanded = true,
     myWindow = nil,
@@ -41,6 +48,12 @@ Global("Interfacer_S", {
     autoHideRow = nil, autoHideChk = nil, autoHideLbl = nil,
     hideQuestRow = nil, hideQuestChk = nil, hideQuestLbl = nil,
     hideEmotesRow = nil, hideEmotesChk = nil, hideEmotesLbl = nil,
+    hideRaidRow = nil, hideRaidChk = nil, hideRaidLbl = nil,
+    pnlHeaderRow = nil, pnlHeaderLbl = nil,
+    classModeRow = nil, classModeVal = nil, classModePrev = nil, classModeNext = nil,
+    spellModeRow = nil, spellModeVal = nil, spellModePrev = nil, spellModeNext = nil,
+    hideSoulExpRow = nil, hideSoulExpChk = nil, hideSoulExpLbl = nil,
+    hideCharExpRow = nil, hideCharExpChk = nil, hideCharExpLbl = nil,
     showFpsRow = nil, showFpsChk = nil, showFpsLbl = nil,
     showSparkNameRow = nil, showSparkNameChk = nil, showSparkNameLbl = nil,
     markerModeRow = nil, markerModeVal = nil, markerModePrev = nil, markerModeNext = nil,
@@ -79,6 +92,14 @@ Global("Interfacer_S", {
     questTrigSensorBtn = nil, emotesTrigSensorBtn = nil,
     questTrigHovered = false, emotesTrigHovered = false,
 
+    RAID_MAGNET_ZONE_PX = 40,
+    RAID_MAGNET_VZONE_PX = 24,
+    RAID_MAGNET_GAP_PX = 4,
+    RAID_MAGNET_TWEEN_MS = 150,
+    RAID_MAGNET_IDLE_MS = 130,
+    RAID_MAGNET_STEP_MS = 100,
+    RAID_MAGNET_MIN_X = 0,
+
     cachedLiveWStrings = {},
     frameCount = 0,
     lastFpsCalcMs = 0,
@@ -91,7 +112,8 @@ Global("Interfacer_S", {
     dmgAlgo = nil, dmgAlgoFast = nil, dmgProjectionReady = false,
     dmgHooksReady = false,
     tickCounter = 0,
-    isAddonStarted = false
+    isAddonStarted = false,
+
 })
 local S = Interfacer_S
 
@@ -151,10 +173,8 @@ S.EventNamesRU = {
 
 local PLACEMENT_KEYS = { "alignX", "alignY", "posX", "posY", "highPosX", "highPosY", "sizeX", "sizeY" }
 
-function S.PlacementDiffers(w, want)
-    if not w or not w.GetPlacementPlain then return true end
-    local ok, cur = pcall(function() return w:GetPlacementPlain() end)
-    if not ok or type(cur) ~= "table" then return true end
+function S.PlacementTableDiffers(cur, want)
+    if type(cur) ~= "table" or type(want) ~= "table" then return true end
     for _, k in ipairs(PLACEMENT_KEYS) do
         local a, b = cur[k], want[k]
         if b ~= nil then
@@ -168,8 +188,20 @@ function S.PlacementDiffers(w, want)
     return false
 end
 
+function S.PlacementDiffers(w, want)
+    if not w or not w.GetPlacementPlain then return true end
+    local ok, cur = pcall(function() return w:GetPlacementPlain() end)
+    if not ok or type(cur) ~= "table" then return true end
+    return S.PlacementTableDiffers(cur, want)
+end
+
+local rusWStringCache = {}
+
 function S.RusWString(str)
     if not str then return userMods.ToWString("") end
+    local cached = rusWStringCache[str]
+    if cached ~= nil then return cached end
+
     local out, i, len = {}, 1, string.len(str)
     while i <= len do
         local b1 = string.byte(str, i)
@@ -188,7 +220,9 @@ function S.RusWString(str)
             i = i + 1
         end
     end
-    return userMods.ToWString(table.concat(out))
+    local res = userMods.ToWString(table.concat(out))
+    rusWStringCache[str] = res
+    return res
 end
 
 function S.GetAddonWidget(gName, wName)
@@ -280,4 +314,74 @@ S.SaveCfg = function()
         userMods.SetGlobalConfigSection("Interfacer_EvCfg5", S.evCfg)
         userMods.SetGlobalConfigSection("Interfacer_EvOrder5", S.evOrder)
     end
+end
+
+function S.HARD_ResetAllCaches()
+    local cleared = 0
+
+    if S.ResetPinCache then pcall(S.ResetPinCache) cleared = cleared + 1 end
+
+    S.stockSizes = {}
+    S.evStockSizes = {}
+    S.rowAvailable = {}
+    S._rowWidgetState = setmetatable({}, { __mode = "k" })
+    cleared = cleared + 1
+
+    S.currentLeftWidgets = {}
+    S.currentRightWidgets = {}
+    S.lastLeftEndX = nil
+    S.lastFullLeftX = nil
+    cleared = cleared + 1
+
+    S.leftTrigSensorBtn = nil
+    S.rightTrigSensorBtn = nil
+    S.questTrigSensorBtn = nil
+    S.emotesTrigSensorBtn = nil
+    S.panelHoverState = { left = false, right = false, quest = false, emotes = false, raid = false }
+    S.raidTrigSensorBtn = nil
+    S.raidTargetWidgets = {}
+    S.raidPlateWidgets = {}
+    S.raidPlateTweens = {}
+    S.raidMagnet = {
+        lastKey = nil, lastChangeMs = 0, attached = false,
+        nextStepMs = 0
+    }
+    S.leftTrigHovered, S.rightTrigHovered, S.wishHovered = false, false, false
+
+    if S.MM_ResetGeomKey then pcall(S.MM_ResetGeomKey) cleared = cleared + 1 end
+    if S.mm then
+        S.mm.header, S.mm.titleText = nil, nil
+        S.mm.lastSquareKey = nil
+    end
+
+    if S.BAR_GUARD_ResetCache then pcall(S.BAR_GUARD_ResetCache) cleared = cleared + 1 end
+
+    S._modalBarHidden = nil
+
+    return cleared
+end
+
+function S.OnAddonStateChanged(params)
+    local nm = params and params.name
+    if type(nm) ~= "string" then return end
+    local short = nm:gsub("^UserAddon/", "")
+    if short ~= "Interfacer" then return end
+    pcall(S.HARD_ResetAllCaches)
+    if S.ResetButtonCaches then pcall(S.ResetButtonCaches, "addon_state") end
+end
+
+function S.OnUIReloaded()
+    pcall(S.HARD_ResetAllCaches)
+    if S.ResetButtonCaches then pcall(S.ResetButtonCaches, "ui_reload") end
+end
+
+function S.RegisterUIReloadHandler()
+    if not (common and common.RegisterEventHandler) then return false end
+    local ok1 = pcall(function()
+        common.RegisterEventHandler(S.OnUIReloaded, "EVENT_UI_RELOADED")
+    end)
+    local ok2 = pcall(function()
+        common.RegisterEventHandler(S.OnAddonStateChanged, "EVENT_ADDON_LOAD_STATE_CHANGED")
+    end)
+    return ok1 or ok2
 end

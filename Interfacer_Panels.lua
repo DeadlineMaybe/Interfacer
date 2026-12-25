@@ -8,7 +8,7 @@ function S.CollectHoverNodes(rootW, outList, depth, withGlow)
         if ok and type(chs) == "table" then
             for _, ch in pairs(chs) do
                 local cn = ch.GetName and ch:GetName() or ""
-                if cn ~= "TrigZone_Quest" and cn ~= "TrigZone_Emotes" then
+                if cn ~= "TrigZone_Quest" and cn ~= "TrigZone_Emotes" and cn ~= "TrigZone_Raid" then
                     local low = string.lower(cn)
                     if low == "highlight" or low == "over" or (withGlow and low == "glow") then
                         table.insert(outList, ch)
@@ -76,6 +76,296 @@ function S.DiscoverQuestAndEmotesWidgets()
 
     if #qList > 0 then S.questTargetWidgets = qList end
     if #eList > 0 then S.emotesTargetWidgets = eList end
+end
+
+function S.GetRaidForm()
+    local cur = S.raidForm
+    if cur then
+        local okV, valid = pcall(function() return cur:IsValid() end)
+        if okV and valid == true then return cur end
+        S.raidForm = nil
+    end
+    if not (common and type(common.GetAddonMainForm) == "function") then return nil end
+    local okA, f = pcall(common.GetAddonMainForm, "Raid")
+    if okA and f and f ~= false then
+        S.raidForm = f
+        return f
+    end
+    return nil
+end
+
+function S.DiscoverRaidWidget()
+    local form = S.GetRaidForm()
+    if not form then return false end
+    local cur = S.raidTargetWidgets and S.raidTargetWidgets[1]
+    if cur and cur.btn then
+        local okV, valid = pcall(function() return cur.btn:IsValid() end)
+        if okV and valid == true then return true end
+        S.raidTargetWidgets = {}
+    end
+
+    local panelNames = { "Toolbar", "wtMembers", "Members", "MainPanel" }
+    local panel = nil
+    for i = 1, #panelNames do
+        local nm = panelNames[i]
+        local okA, wA = pcall(function() return form:GetChildUnchecked(nm, false) end)
+        if okA and wA then panel = wA break end
+        local okB, wB = pcall(function() return form:GetChildUnchecked(nm, true) end)
+        if okB and wB then panel = wB break end
+    end
+    local target = panel or form
+
+    local bp = target.GetPlacementPlain and target:GetPlacementPlain()
+    local item = {
+        btn = target,
+        hoverNodes = {},
+        baseW = (bp and bp.sizeX and bp.sizeX > 8) and bp.sizeX or 32,
+        baseH = (bp and bp.sizeY and bp.sizeY > 8) and bp.sizeY or 32
+    }
+    S.CollectHoverNodes(target, item.hoverNodes, 0)
+    item.nextScanMs = (common and common.GetAbsTimeMs and common.GetAbsTimeMs() or 0) + 2000
+    S.raidTargetWidgets = { item }
+    return true
+end
+
+S.RAID_MAGNET_MIN_SIZE = 12
+
+function S.GetPartyForm()
+    local cur = S.partyForm
+    if cur then
+        local okV, valid = pcall(function() return cur:IsValid() end)
+        if okV and valid == true then return cur end
+        S.partyForm = nil
+    end
+    if not (common and type(common.GetAddonMainForm) == "function") then return nil end
+    local names = { "PartyPanel", "ContextPlates" }
+    for i = 1, #names do
+        local okA, f = pcall(common.GetAddonMainForm, names[i])
+        if okA and f and f ~= false then
+            S.partyForm = f
+            return f
+        end
+    end
+    return nil
+end
+
+function S.DiscoverPartyPanel()
+    local moved = false
+
+    local raidForm = S.GetRaidForm()
+    if raidForm then
+        local okA, wA = pcall(function() return raidForm:GetChildUnchecked("Raid", false) end)
+        if okA and wA then
+            S.partyPanelWidget = wA
+            moved = true
+        end
+    end
+
+    if not moved then
+        local form = S.GetPartyForm()
+        if form then
+            local names = { "partyPanel", "PartyPanel", "Plates", "Maingroup" }
+            for i = 1, #names do
+                local nm = names[i]
+                local okA, wA = pcall(function() return form:GetChildUnchecked(nm, false) end)
+                if okA and wA then S.partyPanelWidget = wA moved = true break end
+                local okB, wB = pcall(function() return form:GetChildUnchecked(nm, true) end)
+                if okB and wB then S.partyPanelWidget = wB moved = true break end
+            end
+        end
+    end
+
+    return moved
+end
+
+local function SetWidgetPosX(w, value)
+    local ok, pl = pcall(function() return w:GetPlacementPlain() end)
+    if not ok or not pl then return end
+    w:SetPlacementPlain({
+        alignX = pl.alignX, alignY = pl.alignY,
+        posX = value, posY = pl.posY,
+        highPosX = pl.highPosX, highPosY = pl.highPosY,
+        sizeX = pl.sizeX, sizeY = pl.sizeY
+    })
+end
+
+function S.StepPartyMagnetTweens()
+    local list = S.partyMagnetTweens
+    if not list or #list == 0 then return end
+    local now = (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0
+    for k = #list, 1, -1 do
+        local tw = list[k]
+        local t = (now - tw.t0) / tw.dur
+        if t >= 1 then
+            SetWidgetPosX(tw.w, tw.to)
+            table.remove(list, k)
+        else
+            local e = t * t * (3 - 2 * t)
+            SetWidgetPosX(tw.w, tw.from + (tw.to - tw.from) * e)
+        end
+    end
+end
+
+function TweenWidgetActive(w)
+    local list = S.partyMagnetTweens
+    if not list then return false end
+    for i = 1, #list do
+        if list[i].w == w then return true end
+    end
+    return false
+end
+
+local function TweenWidgetPosX(w, to, durMs)
+    local ok, pl = pcall(function() return w:GetPlacementPlain() end)
+    if not ok or not pl or math.abs((pl.posX or 0) - to) < 0.01 then return end
+    S.partyMagnetTweens = S.partyMagnetTweens or {}
+    for k = #S.partyMagnetTweens, 1, -1 do
+        if S.partyMagnetTweens[k].w == w then table.remove(S.partyMagnetTweens, k) end
+    end
+    S.partyMagnetTweens[#S.partyMagnetTweens + 1] = {
+        w = w, from = pl.posX or 0, to = to,
+        t0 = (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0,
+        dur = math.max(1, durMs)
+    }
+end
+
+function S.ApplyRaidMagnet()
+    if not S.genCfg or not S.genCfg.hideRaidPanel then return end
+    if DnD and DnD.IsDragging and DnD.IsDragging() then return end
+
+    local now = (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0
+    local st = S.raidMagnet
+    if not st then
+        st = { nextStepMs = 0 }
+        S.raidMagnet = st
+    end
+    if now < (st.nextStepMs or 0) then return end
+    st.nextStepMs = now + (S.RAID_MAGNET_STEP_MS or 100)
+
+    local anchorItem = S.raidTargetWidgets and S.raidTargetWidgets[1]
+    local anchor = anchorItem and anchorItem.btn
+    if not anchor then
+        if not S.DiscoverRaidWidget() then return end
+        anchorItem = S.raidTargetWidgets and S.raidTargetWidgets[1]
+        anchor = anchorItem and anchorItem.btn
+    end
+    if not anchor then return end
+    local okAV, anchorValid = pcall(anchor.IsValid, anchor)
+    if not okAV or not anchorValid then return end
+    local okAVi, anchorVis = pcall(anchor.IsVisible, anchor)
+    if not okAVi or not anchorVis then return end
+
+    local pw = S.partyPanelWidget
+    if pw then
+        local okV, valid = pcall(pw.IsValid, pw)
+        if not okV or not valid then pw = nil S.partyPanelWidget = nil end
+    end
+    if not pw then
+        local nowMs = now
+        if not S.partyNextDiscoverMs or nowMs >= S.partyNextDiscoverMs then
+            S.partyNextDiscoverMs = nowMs + 2000
+            if not S.DiscoverPartyPanel() then return end
+            pw = S.partyPanelWidget
+        else
+            return
+        end
+    end
+    if not pw then return end
+    if pw == anchor then return end
+    local okPar, par = pcall(pw.GetParent, pw)
+    if okPar and par == anchor then return end
+    local okPV, pwVis = pcall(pw.IsVisible, pw)
+    if not okPV or not pwVis then return end
+
+    local okAR, ar = pcall(anchor.GetRealRect, anchor)
+    local okPR, pr = pcall(pw.GetRealRect, pw)
+    if not okAR or not okPR or type(ar) ~= "table" or type(pr) ~= "table" then return end
+
+    local overlapY = math.min(ar.y2, pr.y2) - math.max(ar.y1, pr.y1)
+    local minH = math.min(ar.y2 - ar.y1, pr.y2 - pr.y1)
+    if minH <= 0 then return end
+    if overlapY < minH * 0.3 then
+        local vGap = S.RAID_MAGNET_VZONE_PX or 24
+        local distV
+        if overlapY < 0 then
+            distV = -overlapY
+        else
+            distV = 0
+        end
+        if distV > vGap then return end
+    end
+
+    local zoneX = S.RAID_MAGNET_ZONE_PX or 40
+    local gapRightEdge = pr.x1 - ar.x2
+    local gapLeftEdge = ar.x1 - pr.x2
+    local overlapsX = (gapRightEdge < 0 and gapLeftEdge < 0)
+    local nearHorizontal
+    if overlapsX then
+        nearHorizontal = true
+    elseif gapRightEdge >= 0 then
+        nearHorizontal = gapRightEdge <= zoneX
+    else
+        nearHorizontal = gapLeftEdge <= zoneX
+    end
+    if not nearHorizontal then return end
+
+    local okPl, pl = pcall(pw.GetPlacementPlain, pw)
+    if not okPl or not pl then return end
+    local curX = pl.posX or 0
+
+    local raidShown = (not S.genCfg.hideRaidPanel)
+        or S.panelHoverState.raid
+        or ((S.myWindow and S.myWindow:IsVisible()) or S.wasDraggingRow)
+
+    local gap = S.RAID_MAGNET_GAP_PX or 4
+    local spanReal = (pr.x2 or 0) - (pr.x1 or 0)
+    local spanPl = pl.sizeX or 0
+    local scale = (spanPl > 1 and spanReal > 1) and (spanReal / spanPl) or 1
+
+    local wantX1
+    if raidShown then
+        if overlapsX then
+            wantX1 = (ar.x2 or 0) + gap
+        else
+            wantX1 = pr.x1
+        end
+    else
+        wantX1 = (ar.x1 or 0)
+    end
+
+    local deltaReal = wantX1 - (pr.x1 or 0)
+    if math.abs(deltaReal) < 1 then return end
+
+    local deltaLocal = deltaReal / scale
+    local target = curX + deltaLocal
+
+    local minX = S.RAID_MAGNET_MIN_X or 0
+    if target < minX then target = minX end
+
+    local eps = math.max(0.5, 1 / scale)
+    if math.abs(curX - target) > eps then
+        TweenWidgetPosX(pw, target, S.RAID_MAGNET_TWEEN_MS or 150)
+    end
+end
+
+function S.IsInGroupOrRaid()
+    local inGroup = false
+    local okG, g = pcall(function() return rawget(_G, "group") end)
+    if okG and g and type(g.IsExist) == "function" then
+        local okE, res = pcall(g.IsExist)
+        if okE and res == true then inGroup = true end
+    end
+    if inGroup then return true end
+
+    local names = { "raid", "Raid" }
+    for i = 1, #names do
+        local okR, r = pcall(function() return rawget(_G, names[i]) end)
+        if okR and r and type(r.IsExist) == "function" then
+            local okE2, res2 = pcall(r.IsExist)
+            if okE2 and res2 == true then return true end
+        end
+    end
+    return false
 end
 
 S.HIDDEN_FADE = 0.01
@@ -248,6 +538,34 @@ function S.ApplyQuestAndEmotesHoverFade()
     for _, it in ipairs(S.questTargetWidgets) do
         S.ApplyPanelFade(it.btn, showQuest)
     end
+    local inGroup = S.IsInGroupOrRaid()
+    if inGroup then
+        local showRaid = forceShow or (not S.genCfg.hideRaidPanel)
+            or S.panelHoverState.raid
+        for _, it in ipairs(S.raidTargetWidgets or {}) do
+            local tb = it.btn
+            local okV, vis = pcall(function() return tb:IsVisible() end)
+            if showRaid then
+                if okV and not vis then
+                    pcall(function() tb:Show(true) end)
+                end
+                S.ApplyPanelFade(tb, true)
+            elseif okV and vis then
+                S.ApplyPanelFade(tb, false)
+            else
+                S.appliedPanelFade[tb] = nil
+            end
+
+        end
+    else
+        for _, it in ipairs(S.raidTargetWidgets or {}) do
+            if S.appliedPanelFade[it.btn] ~= nil then
+                pcall(function() it.btn:SetFade(1.0) end)
+                S.appliedPanelFade[it.btn] = nil
+            end
+        end
+    end
+
     S.ApplyChatStick(showEmotes)
 end
 
@@ -295,6 +613,9 @@ function S.FinalizeRectTriggerBtn(existingSensBtn, sensName, targetList, isEnabl
         elseif sensName == "TrigZone_Quest" then
             local okP, p = pcall(function() return targetW:GetParent() end)
             if okP and p then parent = p end
+        elseif sensName == "TrigZone_Raid" then
+            local okP, p = pcall(function() return targetW:GetParent() end)
+            if okP and p then parent = p end
         end
         if not parent then return btn end
         if btn:GetParent() ~= parent then
@@ -302,10 +623,16 @@ function S.FinalizeRectTriggerBtn(existingSensBtn, sensName, targetList, isEnabl
         end
         btn:SetName(sensName)
         local sensPrio = 0
-        if sensName == "TrigZone_Quest" or sensName == "TrigZone_Emotes" then
+        local tprio = 0
+        if sensName == "TrigZone_Quest" or sensName == "TrigZone_Emotes"
+            or sensName == "TrigZone_Raid" then
             local okTp, tp = pcall(function() return targetW:GetPriority() end)
-            local tprio = (okTp and type(tp) == "number") and tp or 0
-            sensPrio = math.max(0, tprio - 1)
+            tprio = (okTp and type(tp) == "number") and tp or 0
+            if sensName == "TrigZone_Raid" then
+                sensPrio = tprio - 1
+            else
+                sensPrio = math.max(0, tprio - 1)
+            end
         end
         local rect = targetW:GetRealRect()
         local x1, y1, x2, y2 = rect.x1, rect.y1, rect.x2, rect.y2
@@ -334,6 +661,37 @@ function S.FinalizeRectTriggerBtn(existingSensBtn, sensName, targetList, isEnabl
             end
         end
         if sensName == "TrigZone_Emotes" then IncludeChildren(targetW, 0) end
+        if sensName == "TrigZone_Raid" then
+            IncludeChildren(targetW, 0)
+            local base = targetW:GetRealRect()
+            local pad = 24
+            x1 = math.max(x1, (base.x1 or 0) - pad)
+            y1 = math.max(y1, (base.y1 or 0) - pad)
+            x2 = math.min(x2, (base.x2 or 0) + pad)
+            y2 = math.min(y2, (base.y2 or 0) + pad)
+            local partyNode = nil
+            local okPP, ppar = pcall(function() return targetW:GetParent() end)
+            if okPP and ppar then
+                for _, pnm in ipairs({ "Raid", "wtMembers", "Members" }) do
+                    local okPN, pn = pcall(ppar.GetChildUnchecked, ppar, pnm, false)
+                    if okPN and pn and pn ~= targetW then partyNode = pn break end
+                end
+            end
+            if partyNode then
+                local okPp, pp = pcall(partyNode.GetPriority, partyNode)
+                local pprio = (okPp and type(pp) == "number") and pp or 0
+                if tprio - pprio >= 2 then
+                    sensPrio = pprio + 1
+                else
+                    local newParty = tprio - 2
+                    pcall(partyNode.SetPriority, partyNode, newParty)
+                    pprio = newParty
+                    sensPrio = tprio - 1
+                end
+            else
+                sensPrio = tprio - 1
+            end
+        end
         local screen = parent:GetRealRect()
         x1, y1 = math.max(screen.x1, x1 - 4), math.max(screen.y1, y1 - 4)
         x2, y2 = math.min(screen.x2, x2 + 4), math.min(screen.y2, y2 + 4)
@@ -410,10 +768,30 @@ S.UpdateVisualTriggerBoxes = function(leftWidthPx, rightWidthPx)
     S.rightTrigSensorBtn = BuildZone(S.rightTrigSensorBtn, rSide, "TrigZone_Right", true, rightWidthPx)
 
     S.DiscoverQuestAndEmotesWidgets()
+    S.DiscoverRaidWidget()
     S.questTrigSensorBtn = S.FinalizeRectTriggerBtn(
         S.questTrigSensorBtn, "TrigZone_Quest", S.questTargetWidgets, S.genCfg.hideQuestPanel)
     S.emotesTrigSensorBtn = S.FinalizeRectTriggerBtn(
         S.emotesTrigSensorBtn, "TrigZone_Emotes", S.emotesTargetWidgets, S.genCfg.hideEmotesPanel)
+    S.raidTrigSensorBtn = S.FinalizeRectTriggerBtn(
+        S.raidTrigSensorBtn, "TrigZone_Raid", S.raidTargetWidgets, S.genCfg.hideRaidPanel)
+end
+
+function S.RaidPointHovered(px, py)
+    if type(px) ~= "number" or type(py) ~= "number" then return false end
+    local pad = 2
+    local item = S.raidTargetWidgets and S.raidTargetWidgets[1]
+    local tb = item and item.btn
+    if tb then
+        local okR, r = pcall(function() return tb:GetRealRect() end)
+        if okR and type(r) == "table" and type(r.x1) == "number" then
+            if px >= (r.x1 - pad) and px <= (r.x2 + pad)
+                and py >= (r.y1 - pad) and py <= (r.y2 + pad) then
+                return true
+            end
+        end
+    end
+    return false
 end
 
 function S.IsWidgetHoveredFast(it, skipVisibility)
@@ -441,6 +819,7 @@ function S.IsWidgetHoveredFast(it, skipVisibility)
 end
 
 function S.CheckButtonsHovered(btnList)
+    if not btnList or #btnList == 0 then return false end
     for _, it in ipairs(btnList) do
         if S.IsWidgetHoveredFast(it) then return true end
         if it.isEv then
@@ -472,7 +851,7 @@ function S.GetEffectiveFade(w)
 end
 
 function S.CheckExtraListHovered(targetList)
-    if not targetList then return false end
+    if not targetList or #targetList == 0 then return false end
     local nowMs = (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0
     for _, it in ipairs(targetList) do
         local nodes = it.hoverNodes
@@ -596,6 +975,46 @@ S.PollZonesNow = function()
         end
     end
 
+    if not S.genCfg.hideRaidPanel or not S.raidTargetWidgets
+        or #S.raidTargetWidgets == 0 then
+        S.raidTrigHovered = false
+        if not S.panelHoverState.raid then S.panelHoverState.raid = true changed = true end
+        if S.genCfg.hideRaidPanel and stateMainForm then
+            local nowMs = (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0
+            if not S.raidNextDiscoverMs or nowMs >= S.raidNextDiscoverMs then
+                S.raidNextDiscoverMs = nowMs + 2000
+                if S.DiscoverRaidWidget() then
+                    S.raidTrigSensorBtn = S.FinalizeRectTriggerBtn(
+                        S.raidTrigSensorBtn, "TrigZone_Raid",
+                        S.raidTargetWidgets, S.genCfg.hideRaidPanel)
+                    changed = true
+                end
+            end
+        end
+    else
+        local it = S.raidTargetWidgets[1]
+        local alive = true
+        if it and it.btn then
+            local okV, valid = pcall(function() return it.btn:IsValid() end)
+            alive = okV and valid == true
+        end
+        if not alive then
+            S.raidTargetWidgets = {}
+            S.raidTrigHovered = false
+            S.panelHoverState.raid = true
+            changed = true
+        else
+            local rHov = S.raidTrigHovered
+            rHov = KeepHoverDuringTransition("raid", rHov)
+            if rHov ~= S.panelHoverState.raid then
+                S.panelHoverState.raid = rHov
+                changed = true
+            end
+        end
+    end
+
+    pcall(S.ApplyRaidMagnet)
+
     if changed then
         S.ApplyPanelsHoverFade()
     else
@@ -717,6 +1136,8 @@ S.InitPanelHoverDetection = function()
                     isEnter = params.x >= r.x1 and params.x <= r.x2
                         and params.y >= r.y1 and params.y <= r.y2
                 end
+            elseif sName == "TrigZone_Raid" then
+                isEnter = S.RaidPointHovered and S.RaidPointHovered(params.x, params.y) or false
             end
         end
         if sName == "TrigZone_Left" then
@@ -733,6 +1154,9 @@ S.InitPanelHoverDetection = function()
             S.PollZonesNow()
         elseif sName == "TrigZone_Emotes" then
             S.emotesTrigHovered = isEnter
+            S.PollZonesNow()
+        elseif sName == "TrigZone_Raid" then
+            S.raidTrigHovered = isEnter
             S.PollZonesNow()
         elseif sName == "IF_WishHover" then
             S.wishHovered = isEnter

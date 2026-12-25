@@ -18,18 +18,11 @@ S.mm = {
     lastKey = nil, lastChangeMs = 0, frameMs = 0,
     lastZone = nil, lastSub = nil,
     nativePlateDone = nil,
-    settingsClone = nil, settingsBgClone = nil,
     leaveClone = nil, leaveSize = nil,
-    pinHooked = nil, btnPin = nil, squareDndReady = nil, userUnlocked = false,
-    pinLeftPx = nil, pinTopPx = nil, settingsHooked = nil, settingsColored = nil,
-    pinPending = nil,
+    userUnlocked = false,
     leaveNative = nil, leaveWant = nil, leaveWantMs = nil, leaveShown = nil,
-    leaveFireAt = nil,
     leavePossible = nil, leaveApi = nil, leaveHost = nil, leaveNativePlacement = nil,
-    dragOverlay = nil, controlsSensor = nil,
-    hoverPin = nil, hoverSettings = nil, hoverMap = nil,
-    hoverControls = nil, hoverControlsUntilMs = 0, hoverHooked = nil,
-    wasHot = nil, lastSquareKey = nil,
+    lastSquareKey = nil,
     modItems = {}, modOrigPlacement = {}, modPlaced = {}, modContainerParent = nil, modHosted = nil,
     modRowMs = 0, modFindMs = 0,
     retryTick = 0,
@@ -60,13 +53,6 @@ local function Kill(w)
     pcall(function() w:DestroyWidget() end)
 end
 S.MM_Kill = Kill
-
-local function FadeOf(w)
-    if not Valid(w) then return 0 end
-    local ok, f = pcall(function() return w:GetFade() end)
-    if ok and type(f) == "number" then return f end
-    return 0
-end
 
 local function ReadPlacement(w)
     if not Valid(w) then return nil end
@@ -178,21 +164,11 @@ local function DropNative()
     if RestoreNativeLeave then pcall(RestoreNativeLeave) end
     if RestoreModRow then pcall(RestoreModRow) end
     if RestoreTimer then pcall(RestoreTimer) end
-    Kill(MM.dragOverlay)
-    Kill(MM.controlsSensor)
-    Kill(MM.settingsBgClone)
-    MM.dragOverlay = nil
-    MM.controlsSensor = nil
-    MM.settingsBgClone = nil
     MM.root, MM.circle, MM.square = nil, nil, nil
     MM.title, MM.nativeLocation, MM.nativeMazeIcon = nil, nil, nil
     MM.channelPlate = nil
     MM.timer = nil
     MM.nativePlateDone = nil
-    MM.btnPin = nil
-    MM.squareDndReady = nil
-    MM.hoverControls = nil
-    MM.hoverControlsUntilMs = 0
     MM.lastKey = nil
     MM.lastZone, MM.lastSub = nil, nil
 
@@ -231,13 +207,74 @@ local function PlaceHeader()
     h:SetPlacementPlain(pl)
 end
 
+local GLOW_FMT_COLOR = "0xffe6d2a2"
+local GLOW_FMT_SIZE = 17
+local GLOW_HIGHPOS = 36
+local GLOW_RESYNC_MS = 2000
+
+local function GlowButton()
+    if not Valid(MM.title) then return nil end
+    local ok, btn = pcall(function() return MM.title:GetChildUnchecked("BtnMinimap", true) end)
+    if ok and Valid(btn) then return btn end
+    return nil
+end
+
+local function GlowPlacement(w, units)
+    if not Valid(w) then return end
+    local pl = ReadPlacement(w)
+    if not pl then return end
+    if pl.alignX == WIDGET_ALIGN_BOTH
+        and math.abs((pl.posX or 0) - units) < 0.01
+        and pl.highPosX == GLOW_HIGHPOS then
+        return
+    end
+    pl.alignX = WIDGET_ALIGN_BOTH
+    pl.posX = units
+    pl.highPosX = GLOW_HIGHPOS
+    pcall(function() w:SetPlacementPlain(pl) end)
+end
+
+local function GlowApplyPlacement()
+    local units = MM.glowUnits or 0
+    GlowPlacement(MM.nativeLocation, units)
+    GlowPlacement(GlowButton(), units)
+end
+
+local function GlowApplyFormat(text)
+    local w = MM.nativeLocation
+    if not Valid(w) then return end
+    local tagName = "value"
+    local okTag, tag = pcall(function() return w:GetDefaultTag() end)
+    if okTag and tag ~= nil and userMods and type(userMods.FromWString) == "function" then
+        local okPlain, plain = pcall(function() return userMods.FromWString(tag) end)
+        if okPlain and type(plain) == "string" and string.len(plain) > 0 then
+            tagName = plain
+        end
+    end
+    local fmt = '<body fontsize="' .. tostring(GLOW_FMT_SIZE) .. '" color="' .. GLOW_FMT_COLOR
+        .. '" shadow="1" alignx="left" aligny="middle"><r name="' .. tagName .. '"/></body>'
+    pcall(function() w:SetFormat(fmt) end)
+    if text ~= nil then
+        pcall(function() w:SetVal(tagName, text) end)
+    end
+    pcall(function() w:Show(false) end)
+    GlowApplyPlacement()
+end
+
 function S.MM_UpdateTitle(force)
     if not Valid(MM.titleText) then return end
     if not (cartographer and cartographer.GetCurrentZoneInfo) then return end
     local ok, info = pcall(function() return cartographer.GetCurrentZoneInfo() end)
     if not ok or type(info) ~= "table" then return end
     local zoneName, subZone = info.zoneName, info.subZoneName
-    if not force and zoneName == MM.lastZone and subZone == MM.lastSub then return end
+    local now = (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0
+    if not force and zoneName == MM.lastZone and subZone == MM.lastSub then
+        if now - (MM.glowSyncMs or 0) >= GLOW_RESYNC_MS then
+            MM.glowSyncMs = now
+            GlowApplyFormat(nil)
+        end
+        return
+    end
     MM.lastZone, MM.lastSub = zoneName, subZone
     local text = zoneName
     if subZone and userMods and userMods.FromWString then
@@ -246,6 +283,8 @@ function S.MM_UpdateTitle(force)
     end
     if text then
         pcall(function() MM.titleText:SetVal("value", text) end)
+        MM.glowSyncMs = now
+        GlowApplyFormat(text)
     end
 end
 
@@ -283,16 +322,6 @@ local function PlaceNativeTitle()
     pcall(function() t:SetPlacementPlain(pl) end)
 end
 
-local function SetResizeHandles(show)
-    if not Valid(MM.square) then return end
-    local controls = MM.square:GetChildUnchecked("Controls", false)
-    if not Valid(controls) then return end
-    for _, name in ipairs({ "Resize", "ResizeLeft" }) do
-        local grip = controls:GetChildUnchecked(name, false)
-        if Valid(grip) then pcall(function() grip:Show(show) end) end
-    end
-end
-
 local CTRL_COLUMN = {
     "BtnShowMap", "BtnPin", "BtnDetectors", "BtnZoomOut", "BtnZoomIn",
 }
@@ -304,184 +333,6 @@ local CTRL_SIZE = 25
 local CTRL_STEP = 28
 
 local CLONE_PRIO = 300
-
-local function FindNativeChild(formName, childName)
-    if not stateMainForm then return nil end
-    local w = stateMainForm:GetChildUnchecked(formName, false)
-    if not Valid(w) then return nil end
-    local ch = w:GetChildUnchecked(childName, false) or w:GetChildUnchecked(childName, true)
-    if Valid(ch) then return ch end
-    return nil
-end
-
-local function NativeDesc(formName, path)
-    if not stateMainForm then return nil end
-    local w = stateMainForm:GetChildUnchecked(formName, false)
-    if not Valid(w) then return nil end
-    for _, name in ipairs(path) do
-        w = w:GetChildUnchecked(name, false) or w:GetChildUnchecked(name, true)
-        if not Valid(w) then return nil end
-    end
-    local ok, desc = pcall(function() return w:GetWidgetDesc() end)
-    if ok and desc then return desc end
-    return nil
-end
-
-local function CloneInto(parent, desc, name)
-    if not Valid(parent) or not desc then return nil end
-    local ok, w = pcall(function() return mainForm:CreateWidgetByDesc(desc) end)
-    if not ok or not Valid(w) then return nil end
-    if not pcall(function() parent:AddChild(w) end) then
-        pcall(function() w:DestroyWidget() end)
-        return nil
-    end
-    pcall(function() w:SetName(name) end)
-    pcall(function() w:SetPriority(CLONE_PRIO) end)
-    pcall(function() w:Show(true) end)
-    return w
-end
-
-local function IsWidget(params, name, handle)
-    if not params then return false end
-    local okS, sender = pcall(function() return params.sender end)
-    if okS and sender == name then return true end
-    if not Valid(params.widget) then return false end
-    local okN, got = pcall(function() return params.widget:GetName() end)
-    if okN and got == name then return true end
-    return handle ~= nil and params.widget == handle
-end
-
-local function ApplyVariantToWidget(w, want)
-    if not Valid(w) or not w.GetVariantCount then return false end
-    local okC, cnt = pcall(function() return w:GetVariantCount() end)
-    if okC and type(cnt) == "number" and cnt >= 2 then
-        local okV, cur = pcall(function() return w:GetVariant() end)
-        if not okV or cur ~= want then
-            pcall(function() w:SetVariant(want) end)
-        end
-        return true
-    end
-    return false
-end
-
-local function SyncPinVariant()
-    if not Valid(MM.btnPin) then return end
-    local want = MM.attached and 1 or 0
-    if not ApplyVariantToWidget(MM.btnPin, want) and MM.btnPin.GetNamedChildren then
-        local okCh, chs = pcall(function() return MM.btnPin:GetNamedChildren() end)
-        if okCh and type(chs) == "table" then
-            for _, ch in pairs(chs) do
-                if ApplyVariantToWidget(ch, want) then break end
-            end
-        end
-    end
-end
-
-local function EnsureDragOverlay()
-    local sq = MM.square
-    if not Valid(sq) or not mainForm then return nil end
-    if Valid(MM.dragOverlay) then return MM.dragOverlay end
-    local desc = S.GetAddonWidget("LibGUI_Main", "ContainerBase")
-              or S.GetAddonWidget("LibGUI_Main", "ControlCheckBox")
-    if not desc then return nil end
-    local ok, ov = pcall(function() return mainForm:CreateWidgetByDesc(desc) end)
-    if not ok or not Valid(ov) then return nil end
-    if not pcall(function() sq:AddChild(ov) end) then
-        pcall(function() ov:DestroyWidget() end)
-        return nil
-    end
-    pcall(function() ov:SetName("IF_MinimapDragOverlay") end)
-    local lbl = ov:GetChildUnchecked("Label", false)
-    local btn = ov:GetChildUnchecked("Button", false)
-    if Valid(lbl) then pcall(function() lbl:Show(false) end) end
-    if Valid(btn) then pcall(function() btn:Show(false) end) end
-    pcall(function()
-        ov:SetPlacementPlain({
-            alignX = WIDGET_ALIGN_BOTH, alignY = WIDGET_ALIGN_BOTH,
-            posX = 14, highPosX = 46, posY = 14, highPosY = 14
-        })
-    end)
-    if ov.SetPickChildrenOnly then
-        pcall(function() ov:SetPickChildrenOnly(false) end)
-    end
-    pcall(function() ov:SetPriority(200) end)
-    pcall(function() ov:SetFade(0.01) end)
-    pcall(function() ov:SetTransparentInput(false) end)
-    pcall(function() ov:Show(false) end)
-    MM.dragOverlay = ov
-    return ov
-end
-
-local function SetSquareDragEnabled(canDrag)
-    local sq = MM.square
-    if not Valid(sq) then return end
-    local okS, st = pcall(function() return sq:GetDNDState() end)
-    if okS and st ~= DND_STATE_NOT_REGISTERED then
-        pcall(function() sq:DNDEnable(false) end)
-    end
-    local mapW = sq:GetChildUnchecked("Map", false)
-    if Valid(mapW) then
-        local okM, mst = pcall(function() return mapW:GetDNDState() end)
-        if okM and mst ~= DND_STATE_NOT_REGISTERED then
-            pcall(function() mapW:DNDEnable(false) end)
-        end
-
-        pcall(function() mapW:SetTransparentInput(false) end)
-    end
-    local ov = EnsureDragOverlay()
-    if Valid(ov) then
-        if not MM.squareDndReady then
-            MM.squareDndReady = true
-            if DnD and DnD.Init then
-                pcall(function() DnD.Init(sq, ov, false) end)
-            end
-        end
-        if DnD and DnD.Enable then
-            pcall(function() DnD.Enable(sq, canDrag) end)
-        end
-        pcall(function() ov:DNDEnable(canDrag) end)
-        pcall(function() ov:SetTransparentInput(not canDrag) end)
-        pcall(function() ov:Show(canDrag) end)
-    else
-        if DnD and DnD.Enable then
-            pcall(function() DnD.Enable(sq, canDrag) end)
-        end
-        pcall(function() sq:DNDEnable(canDrag) end)
-    end
-end
-
-local function HookPin()
-    if MM.pinHooked then return end
-    MM.pinHooked = true
-    pcall(function()
-        common.RegisterReactionHandler(function(params)
-            if params and params.active == false then return end
-            if not IsWidget(params, "BtnPin", MM.btnPin) then return end
-            MM.pinPending = not MM.attached
-        end, "pin_pressed")
-    end)
-end
-
-local function BuildSettings(host)
-    if not Valid(MM.settingsClone) then
-        MM.settingsClone = CloneInto(host,
-            NativeDesc("ActionbarControls", { "Settings" }), "IF_Settings")
-        if not Valid(MM.settingsClone) then return end
-        pcall(function() MM.settingsClone:SetVariant(0) end)
-        pcall(function() MM.settingsClone:SetFade(1) end)
-    end
-
-    if not MM.settingsHooked then
-        MM.settingsHooked = true
-        pcall(function()
-            common.RegisterReactionHandler(function(params)
-                if params and params.active == false then return end
-                if not IsWidget(params, "IF_Settings", MM.settingsClone) then return end
-                if S.ToggleMainSettingsWindow then S.ToggleMainSettingsWindow() end
-            end, "setting_pressed")
-        end)
-    end
-end
 
 local function MeasureLeave(w, s)
     if not Valid(w) or s <= 0 then return nil end
@@ -576,54 +427,6 @@ local function PlaceRow(w, leftPx, topPx, originPx, s, wUnits)
     PlaceAt(w, leftPx, topPx, originPx, s, wUnits, CTRL_SIZE)
 end
 
-local SETTINGS_GOLD_FG = { r = 1.0, g = 0.80, b = 0.28, a = 1.0 }
-local SETTINGS_AMBER_TINT = { r = 1.0, g = 0.38, b = 0.08, a = 1.0 }
-local TRANSPARENT_COLOR = { r = 0.0, g = 0.0, b = 0.0, a = 0.0 }
-local FILL_FULL = { alignX = WIDGET_ALIGN_BOTH, alignY = WIDGET_ALIGN_BOTH, posX = 0, highPosX = 0, posY = 0, highPosY = 0 }
-
-local function BuildSettingsBg(host)
-    if Valid(MM.settingsBgClone) then return MM.settingsBgClone end
-    local refBtn = host:GetChildUnchecked("BtnDetectors", false)
-                or host:GetChildUnchecked("BtnShowMap", false)
-    if not Valid(refBtn) then return nil end
-    local ok, desc = pcall(function() return refBtn:GetWidgetDesc() end)
-    if not ok or not desc then return nil end
-    local bg = CloneInto(host, desc, "IF_SettingsBg")
-    if not Valid(bg) then return nil end
-    pcall(function() bg:SetPriority(CLONE_PRIO - 1) end)
-    pcall(function() bg:SetTransparentInput(true) end)
-    pcall(function() bg:SetForegroundColor(TRANSPARENT_COLOR) end)
-    if bg.SetForegroundTexture then
-        pcall(function() bg:SetForegroundTexture(nil) end)
-    end
-    MM.settingsBgClone = bg
-    return bg
-end
-
-local function StyleSettingsButton(w, depth)
-    if not Valid(w) or (depth and depth > 4) then return end
-    local d = (depth or 0) + 1
-    local okB, hasBg = pcall(function() return w:HasBackground() end)
-    if okB and hasBg then
-        pcall(function() w:SetBackgroundColor(TRANSPARENT_COLOR) end)
-        pcall(function() w:SetForegroundColor(SETTINGS_GOLD_FG) end)
-    else
-        pcall(function() w:SetForegroundColor(SETTINGS_AMBER_TINT) end)
-        pcall(function() w:SetBackgroundColor(SETTINGS_AMBER_TINT) end)
-    end
-    if d > 1 and w.SetPlacementPlain then
-        pcall(function() w:SetPlacementPlain(FILL_FULL) end)
-    end
-    if w.GetNamedChildren then
-        local okC, chs = pcall(function() return w:GetNamedChildren() end)
-        if okC and type(chs) == "table" then
-            for _, ch in pairs(chs) do
-                StyleSettingsButton(ch, d)
-            end
-        end
-    end
-end
-
 local function PlaceAtSmart(w, leftPx, topPx, originPx, s, sizeX, sizeY)
     local okR, r = pcall(function() return w:GetRealRect() end)
     if okR and type(r) == "table" and type(r.x1) == "number"
@@ -638,111 +441,6 @@ local function PlaceAtSmart(w, leftPx, topPx, originPx, s, sizeX, sizeY)
             posY = (topPx - originPx.y) / s,
             sizeX = sizeX, sizeY = sizeY
         })
-    end)
-end
-
-local COLUMN_SHOW_MS = 120
-local COLUMN_HIDE_MS = 250
-local CONTROLS_HOVER_GRACE_MS = 260
-
-local function HoverActive(now)
-    local t = now or (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0
-    if MM.hoverControls == true or (MM.hoverControlsUntilMs and t < MM.hoverControlsUntilMs) then
-        return true
-    end
-    return MM.hoverMap == true or MM.hoverPin == true or MM.hoverSettings == true
-end
-
-local function ColumnShow(controls)
-    local okV, vis = pcall(function() return controls:IsVisible() end)
-    if okV and vis == true and FadeOf(controls) >= 0.98 then return end
-    pcall(function() controls:FinishAllEffects() end)
-    pcall(function() controls:Show(true) end)
-    pcall(function()
-        controls:PlayFadeEffectSequence({ { nil, 1, COLUMN_SHOW_MS }, showOnStart = true })
-    end)
-end
-
-local function ColumnHide(controls)
-    pcall(function() controls:FinishAllEffects() end)
-    pcall(function()
-        controls:PlayFadeEffectSequence({ { nil, 0, COLUMN_HIDE_MS }, hideOnFinish = true })
-    end)
-end
-
-local function KeepColumnVisible(now)
-    if not Valid(MM.square) then return end
-    local controls = MM.square:GetChildUnchecked("Controls", false)
-    if not Valid(controls) then return end
-
-    if HoverActive(now) then
-        MM.wasHot = true
-        ColumnShow(controls)
-    elseif MM.wasHot then
-        MM.wasHot = false
-        if MM.hoverMap ~= true then ColumnHide(controls) end
-    end
-end
-
-local function EnsureControlsSensor(controls)
-    if not Valid(controls) or not mainForm then return nil end
-    if Valid(MM.controlsSensor) then return MM.controlsSensor end
-    local desc = S.GetAddonWidget("LibGUI_Main", "HoverSensor")
-    if not desc then return nil end
-    local ok, sens = pcall(function() return mainForm:CreateWidgetByDesc(desc) end)
-    if not ok or not Valid(sens) then return nil end
-    if not pcall(function() controls:AddChild(sens) end) then
-        pcall(function() sens:DestroyWidget() end)
-        return nil
-    end
-    pcall(function() sens:SetName("MM_ControlsSensor") end)
-    if sens.SetPickChildrenOnly then
-        pcall(function() sens:SetPickChildrenOnly(false) end)
-    end
-    pcall(function() sens:SetPriority(1) end)
-    pcall(function() sens:SetFade(1.0) end)
-    pcall(function() sens:SetTransparentInput(true) end)
-    pcall(function() sens:Show(true) end)
-    MM.controlsSensor = sens
-    return sens
-end
-
-local function HookHover()
-    if MM.hoverHooked then return end
-    MM.hoverHooked = true
-    local function bind(reaction, name, handleGetter, field)
-        pcall(function()
-            common.RegisterReactionHandler(function(params)
-                local handle = handleGetter and handleGetter() or nil
-                if not IsWidget(params, name, handle) then return end
-                local active = params.active ~= false
-                MM[field] = active
-                if not active and common and common.GetAbsTimeMs then
-                    MM.hoverControlsUntilMs = common.GetAbsTimeMs() + CONTROLS_HOVER_GRACE_MS
-                end
-            end, reaction)
-        end)
-    end
-    bind("pin_over", "BtnPin", function() return MM.btnPin end, "hoverPin")
-    bind("setting_over", "IF_Settings", function() return MM.settingsClone end, "hoverSettings")
-
-    pcall(function()
-        common.RegisterReactionHandler(function(params)
-            if not params then return end
-            if not IsWidget(params, "MM_ControlsSensor", MM.controlsSensor) then return end
-            local active = params.active == true
-            MM.hoverControls = active
-            if common and common.GetAbsTimeMs then
-                MM.hoverControlsUntilMs = common.GetAbsTimeMs() + CONTROLS_HOVER_GRACE_MS
-            end
-        end, "hpm_panel_hover")
-    end)
-
-    pcall(function()
-        common.RegisterReactionHandler(function(params)
-            if not params then return end
-            MM.hoverMap = params.active ~= false
-        end, "show_controls")
     end)
 end
 
@@ -937,12 +635,6 @@ local function WidgetRectPx(w)
     local ok, r = pcall(function() return w:GetRealRect() end)
     if not ok or type(r) ~= "table" or type(r.x1) ~= "number" then return nil end
     return r
-end
-
-local function WidgetShown(w)
-    if not Valid(w) then return false end
-    local ok, vis = pcall(function() return w:IsVisible() end)
-    return ok and vis == true
 end
 
 local function SelectParent(w)
@@ -1316,18 +1008,20 @@ end
 
 local TIMER_GAP = 6
 local CHANNEL_GAP = 6
-local TITLE_GOLD_INSET = 0.33
 
 local TITLE_CHANNEL_NAMES = { "ChannelPlate", "wtChannelPlate", "Channel", "ChannelSelector" }
 
 local function SetTitleIndent(units)
     local w = MM.titleText
-    if not Valid(w) then return end
-    local pl = ReadPlacement(w)
-    if not pl then return end
-    if math.abs((pl.posX or 0) - units) < 0.5 then return end
-    pl.posX = units
-    pcall(function() w:SetPlacementPlain(pl) end)
+    MM.glowUnits = units
+    if Valid(w) then
+        local pl = ReadPlacement(w)
+        if pl and math.abs((pl.posX or 0) - units) >= 0.5 then
+            pl.posX = units
+            pcall(function() w:SetPlacementPlain(pl) end)
+        end
+    end
+    GlowApplyPlacement()
 end
 
 local function TitleChild(names)
@@ -1351,58 +1045,36 @@ local function ShownBox(w)
     return b
 end
 
-local function PlaceTitleItem(key, w, boxLeftPx, boxTopPx, s)
-    local par = SelectParent(w)
-    if not par then return false end
-    local pr = WidgetRectPx(par)
-    local b = ShownBox(w)
-    if not pr or not b or s <= 0 then return false end
-
-    local dx, dy = 0, 0
+local function MoveLeftEdgeTo(w, leftPx, s)
+    if not Valid(w) then return nil end
     local r = WidgetRectPx(w)
-    if r and (r.x2 - r.x1) > 1 then dx, dy = b.left - r.x1, b.top - r.y1 end
-    local leftPx, topPx = boxLeftPx - dx, boxTopPx - dy
-
-    if r and math.abs(r.x1 - leftPx) <= 1 and math.abs(r.y1 - topPx) <= 1 then
-        return true
+    if not r then return nil end
+    if math.abs(r.x1 - leftPx) > 0.5 then
+        local pl = ReadPlacement(w)
+        if pl then
+            local delta = leftPx - r.x1
+            if pl.alignX == WIDGET_ALIGN_LOW_ABS then
+                pl.posX = (pl.posX or 0) + delta
+            else
+                pl.posX = (pl.posX or 0) + delta / s
+            end
+            if not pcall(function() w:SetPlacementPlain(pl) end) then return nil end
+        end
     end
+    return leftPx
+end
+
+local ITEM_RAISE_UNITS = 3.33
+local ITEM_NATIVE_POSY = 6
+
+local function AlignItemHeight(w)
+    if not Valid(w) then return end
     local pl = ReadPlacement(w)
-    if not pl then return false end
-    if not MM.modOrigPlacement[key] then
-        local orig = {}
-        for k, v in pairs(pl) do orig[k] = v end
-        MM.modOrigPlacement[key] = orig
-    end
-
-    local wPx, hPx = b.w, b.h
-    if r and (r.x2 - r.x1) > 1 then wPx, hPx = r.x2 - r.x1, r.y2 - r.y1 end
-    local parW, parH = (pr.x2 - pr.x1) / s, (pr.y2 - pr.y1) / s
-    local ax, ay = pl.alignX, pl.alignY
-    if ax == WIDGET_ALIGN_HIGH then
-        pl.highPosX = (pr.x2 - (leftPx + wPx)) / s
-    elseif ax == WIDGET_ALIGN_LOW then
-        pl.posX = (leftPx - pr.x1) / s
-    elseif ax == WIDGET_ALIGN_CENTER then
-        pl.posX = ((leftPx + wPx / 2) - (pr.x1 + pr.x2) / 2) / s
-    elseif ax == WIDGET_ALIGN_LOW_ABS then
-        pl.posX = leftPx - pr.x1
-    else
-        pl.posX = (leftPx - pr.x1) / s
-        pl.highPosX = parW - pl.posX - wPx / s
-    end
-    if ay == WIDGET_ALIGN_HIGH then
-        pl.highPosY = (pr.y2 - (topPx + hPx)) / s
-    elseif ay == WIDGET_ALIGN_LOW then
-        pl.posY = (topPx - pr.y1) / s
-    elseif ay == WIDGET_ALIGN_CENTER then
-        pl.posY = ((topPx + hPx / 2) - (pr.y1 + pr.y2) / 2) / s
-    elseif ay == WIDGET_ALIGN_LOW_ABS then
-        pl.posY = topPx - pr.y1
-    else
-        pl.posY = (topPx - pr.y1) / s
-        pl.highPosY = parH - pl.posY - hPx / s
-    end
-    return pcall(function() w:SetPlacementPlain(pl) end)
+    if not pl or type(pl.posY) ~= "number" then return end
+    local want = ITEM_NATIVE_POSY - ITEM_RAISE_UNITS
+    if math.abs(pl.posY - want) < 0.05 then return end
+    pl.posY = want
+    pcall(function() w:SetPlacementPlain(pl) end)
 end
 
 local function LayoutTitleTimer()
@@ -1434,33 +1106,23 @@ local function LayoutTitleTimer()
         return
     end
 
-    local linePx = hr.y1 + S.MM_HEADER_H * s / 2
-    local tr = WidgetRectPx(MM.titleText)
-    if tr then linePx = (tr.y1 + tr.y2) / 2 end
-
-    local goldPx = hr.y1 + (S.MM_HEADER_H - TITLE_GOLD_INSET) * s
     local cursorPx = hr.x1
 
-    local function FitTop(topPx, hPx)
-        local top = topPx
-        if top + hPx > goldPx then top = goldPx - hPx end
-        if top < hr.y1 then top = hr.y1 end
-        return top
+    local tb = ShownBox(MM.timer)
+    if tb then
+        local placedLeft = MoveLeftEdgeTo(MM.timer, cursorPx, s)
+        if placedLeft then
+            AlignItemHeight(MM.timer)
+            cursorPx = placedLeft + (tb.right - tb.left) + TIMER_GAP * s
+        end
     end
 
     local cb = ShownBox(MM.channelPlate)
     if cb then
-        local topPx = FitTop(linePx - cb.h / 2, cb.h)
-        if PlaceTitleItem("channel", MM.channelPlate, cursorPx, topPx, s) then
-            cursorPx = cursorPx + cb.w + CHANNEL_GAP * s
-        end
-    end
-
-    local tb = ShownBox(MM.timer)
-    if tb then
-        local topPx = FitTop(linePx - tb.h / 2, tb.h)
-        if PlaceTitleItem("timer", MM.timer, cursorPx, topPx, s) then
-            cursorPx = cursorPx + tb.w + TIMER_GAP * s
+        local placedLeft = MoveLeftEdgeTo(MM.channelPlate, cursorPx, s)
+        if placedLeft then
+            AlignItemHeight(MM.channelPlate)
+            cursorPx = placedLeft + (cb.right - cb.left) + CHANNEL_GAP * s
         end
     end
 
@@ -1661,8 +1323,6 @@ RestoreModRow = function()
 end
 
 RestoreTimer = function()
-    RestorePlacement(MM.timer, "timer")
-    RestorePlacement(MM.channelPlate, "channel")
     SetTitleIndent(0)
 end
 
@@ -1734,8 +1394,16 @@ local function RestoreRoundCircle()
 end
 
 function S.MM_RoundKeep()
-    if not IsRoundMode() then
-        if type(MM.roundCircleHome) == 'table' then RestoreRoundCircle() end
+    local now = (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0
+    local round = IsRoundMode()
+    if MM.roundApplied == round and (now - (MM.roundMs or 0)) < S.MM_STEP_MS then
+        return
+    end
+    MM.roundMs = now
+    MM.roundApplied = round
+
+    if not round then
+        if type(MM.roundCircleHome) == "table" then RestoreRoundCircle() end
         return
     end
     PlaceRoundCircle()
@@ -1759,15 +1427,16 @@ local function LayoutControls()
     local s = UiScale()
     if not okR or type(r) ~= "table" or type(r.x) ~= "number" or s <= 0 then return end
 
-    local mode = controls:GetChildUnchecked("BtnMode", false)
-    if Valid(mode) then
-        local ok, vis = pcall(function() return mode:IsVisible() end)
-        if not ok or vis then pcall(function() mode:Show(false) end) end
+    local origin = { x = r.x1, y = r.y1 }
+
+    local SLIDER_W = 95
+    local slider = controls:GetChildUnchecked("OpacitySlider", false)
+    if Valid(slider) then
+        local sliderLeftPx = r.x1 + (CTRL_INSET + CTRL_MARGIN) * s
+        local sliderTopPx = r.y1 + (CTRL_INSET + CTRL_TOP) * s
+        PlaceRow(slider, sliderLeftPx, sliderTopPx, origin, s, SLIDER_W)
     end
 
-    BuildSettings(controls)
-
-    local origin = { x = r.x1, y = r.y1 }
     local rightPx = r.x2 - (CTRL_INSET + CTRL_MARGIN) * s
     local row = 0
     for _, name in ipairs(CTRL_COLUMN) do
@@ -1776,58 +1445,8 @@ local function LayoutControls()
             local leftPx = rightPx - CTRL_SIZE * s
             local topPx = r.y1 + (CTRL_INSET + CTRL_TOP + row * CTRL_STEP) * s
             PlaceRow(w, leftPx, topPx, origin, s, CTRL_SIZE)
-            if name == "BtnPin" then
-                MM.btnPin = w
-                MM.pinLeftPx, MM.pinTopPx = leftPx, topPx
-            end
             row = row + 1
         end
-    end
-
-    HookPin()
-    HookHover()
-
-    if Valid(MM.btnPin) then
-        SyncPinVariant()
-    end
-
-    local totalRows = row
-    if Valid(MM.settingsClone) then
-        local okE, en = pcall(function() return MM.settingsClone:IsEnabled() end)
-        if not okE or en ~= true then
-            pcall(function() MM.settingsClone:Enable(true) end)
-        end
-        local setSize = CTRL_SIZE + 4
-        local offsetPx = ((setSize - CTRL_SIZE) * 0.5) * s
-        local leftPx = rightPx - CTRL_SIZE * s - offsetPx
-        local topPx = r.y1 + (CTRL_INSET + CTRL_TOP + row * CTRL_STEP) * s - offsetPx
-        local bg = BuildSettingsBg(controls)
-        if Valid(bg) then
-            PlaceAt(bg, leftPx, topPx, origin, s, setSize, setSize)
-        end
-        PlaceAt(MM.settingsClone, leftPx, topPx, origin, s, setSize, setSize)
-        if not MM.settingsColored then
-            MM.settingsColored = true
-            StyleSettingsButton(MM.settingsClone, 0)
-        end
-        totalRows = totalRows + 1
-    end
-
-    local sens = EnsureControlsSensor(controls)
-    if Valid(sens) and totalRows > 0 then
-        local padPx = 6 * s
-        local colW = CTRL_SIZE + 12
-        local colH = totalRows * CTRL_STEP + 10
-        local sLeftPx = rightPx - CTRL_SIZE * s - padPx
-        local sTopPx = r.y1 + (CTRL_INSET + CTRL_TOP) * s - padPx
-        PlaceAt(sens, sLeftPx, sTopPx, origin, s, colW, colH)
-    end
-
-    local slider = controls:GetChildUnchecked("OpacitySlider", false)
-    if Valid(slider) then
-        local leftPx = r.x1 + (CTRL_INSET + CTRL_MARGIN) * s
-        local topPx = r.y1 + (CTRL_INSET + CTRL_TOP) * s
-        PlaceRow(slider, leftPx, topPx, origin, s, 95)
     end
 
     BuildLeave(MM.square)
@@ -1904,22 +1523,17 @@ end
 function S.MM_TogglePin()
     if not Valid(MM.square) then return end
     if MM.attached then
-        UnstickMap()
+        local okUn = UnstickMap()
         MM.attached = false
         MM.userUnlocked = true
-        SetSquareDragEnabled(true)
-        SyncPinVariant()
-        SetResizeHandles(true)
         MM.lastKey = nil
         return
     end
-    if PinMap() then
+    local okPin = PinMap()
+    if okPin then
         MM.attached = true
         MM.userUnlocked = false
-        SetSquareDragEnabled(false)
-        SyncPinVariant()
         MM.lastKey = nil
-        SetResizeHandles(false)
     end
 end
 
@@ -1927,10 +1541,15 @@ function S.MM_UpdateMagnet()
     local sq = MM.square
     if not Valid(sq) then return end
     if DnD and DnD.IsDragging and DnD.IsDragging() then return end
+
+    local nowMs = (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0
+    if (nowMs - (MM.magnetMs or 0)) < S.MM_STEP_MS then return end
+    MM.magnetMs = nowMs
+
     local pl = ReadPlacement(sq)
     if not pl then return end
 
-    local now = (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0
+    local now = nowMs
     local key = PlacementKey(pl)
     if key ~= MM.lastKey then
         MM.lastKey = key
@@ -1942,11 +1561,6 @@ function S.MM_UpdateMagnet()
     if MM.attached then
         if not IsPinned() then
             MM.attached = false
-            SetSquareDragEnabled(true)
-            SyncPinVariant()
-            SetResizeHandles(true)
-        else
-            SetSquareDragEnabled(false)
         end
         return
     end
@@ -1955,7 +1569,6 @@ function S.MM_UpdateMagnet()
         if not InsideDock() then
             MM.userUnlocked = false
         else
-            SetSquareDragEnabled(true)
             return
         end
     end
@@ -1963,14 +1576,10 @@ function S.MM_UpdateMagnet()
     if InsideDock() and PinMap() then
         MM.attached = true
         MM.userUnlocked = false
-        SetSquareDragEnabled(false)
-        SyncPinVariant()
         MM.lastKey = nil
         MM.lastChangeMs = now
-        SetResizeHandles(false)
     end
 end
-
 function S.MM_FrameStep()
     local now = (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0
 
@@ -1980,35 +1589,75 @@ function S.MM_FrameStep()
 
     LayoutTitleTimerStep(now)
     if not Valid(MM.square) then return end
-    local okR, r = pcall(function() return MM.square:GetRealRect() end)
-    local key = nil
+    local okR, r = pcall(MM.square.GetRealRect, MM.square)
+    local moving = false
     if okR and type(r) == "table" and type(r.x1) == "number" and type(r.y1) == "number" then
-        key = string.format("%.1f|%.1f|%.1f|%.1f", r.x1, r.y1, r.x, r.y)
-    end
-    local moving = key ~= nil and key ~= MM.lastSquareKey
-    if moving then MM.lastSquareKey = key end
-
-    if MM.pinPending ~= nil then
-        local want = MM.pinPending
-        MM.pinPending = nil
-        if want ~= MM.attached then
-            if S.MM_TogglePin then S.MM_TogglePin() end
+        local prev = MM.lastSquareKey
+        if type(prev) == "table" then
+            moving = prev[1] ~= r.x1 or prev[2] ~= r.y1 or prev[3] ~= r.x or prev[4] ~= r.y
+        else
+            moving = true
+            prev = {}
+            MM.lastSquareKey = prev
+        end
+        if moving then
+            prev[1], prev[2], prev[3], prev[4] = r.x1, r.y1, r.x, r.y
         end
     end
 
-    KeepColumnVisible(now)
-    SyncPinVariant()
     GuardLeave(now)
 
     if not moving and (now - MM.frameMs) < S.MM_STEP_MS then return end
     MM.frameMs = now
-    LayoutControls()
+
+    if not MM.nextSafetyMs or now >= MM.nextSafetyMs then
+        MM.nextSafetyMs = now + 2000
+        MM.layoutDirty = true
+    end
+    if S.MM_Refresh then
+        S.MM_Refresh(false)
+    else
+        LayoutControls()
+    end
+end
+
+local mmGeomKey = nil
+
+local function MM_GeomKey()
+    local w = MM.square or MM.circle
+    if not Valid(w) then return nil end
+    local okR, r = pcall(function() return w:GetRealRect() end)
+    if not okR or type(r) ~= "table" then return nil end
+    local s = UiScale()
+    local okRound, round = pcall(IsRoundMode)
+    return string.format("%s|%s|%s|%s|%.3f|%s|%s",
+        tostring(r.x), tostring(r.y), tostring(r.x1), tostring(r.y1),
+        s, tostring(okRound and round), tostring(MM.attached))
+end
+
+local lightForceTitle = false
+
+local function MM_LightPart()
+    S.MM_UpdateTitle(lightForceTitle)
     S.MM_UpdateMagnet()
 end
 
 function S.MM_Refresh(forceTitle)
     HideNativePlate()
     if not (Valid(MM.square) or Valid(MM.circle)) then return end
+
+    lightForceTitle = forceTitle
+
+    local key = MM_GeomKey()
+    local geometryChanged = (key == nil) or (key ~= mmGeomKey)
+    local layoutDirty = (MM.layoutDirty == true)
+    if not (forceTitle or geometryChanged or layoutDirty) then
+        MM_LightPart()
+        return
+    end
+    mmGeomKey = key
+    MM.layoutDirty = false
+
     if not Valid(MM.header) then
         Kill(MM.header)
         MM.header, MM.titleText = nil, nil
@@ -2018,13 +1667,14 @@ function S.MM_Refresh(forceTitle)
     PlaceNativeTitle()
     if forceTitle and not MM.userUnlocked and IsPinned() then
         MM.attached = true
-        SetResizeHandles(false)
     end
     LayoutControls()
-    SyncPinVariant()
-    S.MM_UpdateTitle(forceTitle)
-    S.MM_UpdateMagnet()
-    SetSquareDragEnabled(not MM.attached)
+
+    MM_LightPart()
+end
+
+function S.MM_ResetGeomKey()
+    mmGeomKey = nil
 end
 
 function S.MM_Tick()
@@ -2033,6 +1683,7 @@ function S.MM_Tick()
         if MM.retryTick < 2 then return end
         MM.retryTick = 0
         DropNative()
+        S.MM_ResetGeomKey()
         if not S.MM_Find() then return end
         S.MM_Refresh(true)
         return
@@ -2049,6 +1700,7 @@ end
 
 function S.MM_OnZoneChanged()
     DropNative()
+    S.MM_ResetGeomKey()
     if not S.MM_Find() then return end
     pcall(EnsureModRow)
     S.MM_Refresh(true)

@@ -15,6 +15,22 @@ function S.ToggleMainSettingsWindow()
     S.ApplyPanelsHoverFade()
 end
 
+S.CycleMode = function(key, order, forward)
+    local cfg = S.genCfg
+    if not cfg or type(key) ~= "string" or type(order) ~= "table" then return end
+    local cur = cfg[key]
+    local idx = 1
+    for i, v in ipairs(order) do
+        if v == cur then idx = i break end
+    end
+    idx = idx + (forward and 1 or -1)
+    if idx > #order then idx = 1 elseif idx < 1 then idx = #order end
+    cfg[key] = order[idx]
+    S.SaveCfg()
+    S.RefreshRowsLayout(false)
+    if S.PANEL_ApplyVisibility then S.PANEL_ApplyVisibility() end
+end
+
 S.BuildLibGUIWindow = function()
     if S.isMenuBuilt or not mainForm then return end
     local lSide, rSide = S.GetPinSides()
@@ -52,23 +68,33 @@ S.BuildLibGUIWindow = function()
         if cLbl then cLbl:Show(false) end
         if cBtn then cBtn:Show(false) end
         S.listCanvas:Show(true)
-        local sampleRow = mainForm:CreateWidgetByDesc(chkDesc)
-        local sampleBtn = sampleRow and sampleRow:GetChildUnchecked("Button", false)
-        local sharedBtnDesc = sampleBtn and sampleBtn:GetWidgetDesc()
-        if sampleRow and sampleRow.DestroyWidget then sampleRow:DestroyWidget() end
-
-        local miniHdrDesc = S.GetAddonWidget("MinimapWidgets", "MinimapHeader")
-        local lineDesc, diamondDesc = nil, nil
-        if miniHdrDesc then
-            local okM, tmpM = pcall(function() return mainForm:CreateWidgetByDesc(miniHdrDesc) end)
-            if okM and tmpM then
-                local lRef = tmpM:GetChildUnchecked("MinimapHeaderLine", true)
-                local dRef = tmpM:GetChildUnchecked("MinimapHeaderDiamond", true)
-                if lRef and lRef.GetWidgetDesc then lineDesc = lRef:GetWidgetDesc() end
-                if dRef and dRef.GetWidgetDesc then diamondDesc = dRef:GetWidgetDesc() end
-                if tmpM.DestroyWidget then tmpM:DestroyWidget() else tmpM:Show(false) end
-            end
+        local sharedBtnDesc = S.guiSharedBtnDesc
+        if not sharedBtnDesc then
+            local sampleRow = mainForm:CreateWidgetByDesc(chkDesc)
+            local sampleBtn = sampleRow and sampleRow:GetChildUnchecked("Button", false)
+            sharedBtnDesc = sampleBtn and sampleBtn:GetWidgetDesc()
+            if sampleRow and sampleRow.DestroyWidget then sampleRow:DestroyWidget() end
+            S.guiSharedBtnDesc = sharedBtnDesc
         end
+
+        local lineDesc = S.guiWingLineDesc
+        local diamondDesc = S.guiWingDiamondDesc
+        if not lineDesc or not diamondDesc then
+            local miniHdrDesc = S.GetAddonWidget("MinimapWidgets", "MinimapHeader")
+            if miniHdrDesc then
+                local okM, tmpM = pcall(mainForm.CreateWidgetByDesc, mainForm, miniHdrDesc)
+                if okM and tmpM then
+                    local lRef = tmpM:GetChildUnchecked("MinimapHeaderLine", true)
+                    local dRef = tmpM:GetChildUnchecked("MinimapHeaderDiamond", true)
+                    if lRef and lRef.GetWidgetDesc then lineDesc = lRef:GetWidgetDesc() end
+                    if dRef and dRef.GetWidgetDesc then diamondDesc = dRef:GetWidgetDesc() end
+                    if tmpM.DestroyWidget then tmpM:DestroyWidget() else tmpM:Show(false) end
+                end
+            end
+            S.guiWingLineDesc = lineDesc
+            S.guiWingDiamondDesc = diamondDesc
+        end
+        local miniHdrDesc = nil
 
         local function MakeSectionCard(name, btnName, yPos, hSize)
             local card = mainForm:CreateWidgetByDesc(grpDesc)
@@ -103,13 +129,20 @@ S.BuildLibGUIWindow = function()
             if cBtn then cBtn:Show(false) end
             local subLbl = sub:GetChildUnchecked("Label", false)
             if not subLbl and chkDesc then
-                local tmpC = mainForm:CreateWidgetByDesc(chkDesc)
-                local refL = tmpC and tmpC:GetChildUnchecked("Label", false)
-                if refL and refL.GetWidgetDesc then
-                    subLbl = mainForm:CreateWidgetByDesc(refL:GetWidgetDesc())
+                local lblDesc = S.guiSubHeaderLabelDesc
+                if not lblDesc then
+                    local tmpC = mainForm:CreateWidgetByDesc(chkDesc)
+                    local refL = tmpC and tmpC:GetChildUnchecked("Label", false)
+                    if refL and refL.GetWidgetDesc then
+                        lblDesc = refL:GetWidgetDesc()
+                        S.guiSubHeaderLabelDesc = lblDesc
+                    end
+                    if tmpC and tmpC.DestroyWidget then tmpC:DestroyWidget() end
+                end
+                if lblDesc then
+                    subLbl = mainForm:CreateWidgetByDesc(lblDesc)
                     if subLbl then sub:AddChild(subLbl) end
                 end
-                if tmpC and tmpC.DestroyWidget then tmpC:DestroyWidget() end
             end
             if subLbl then
                 subLbl:SetName("SubHeaderLabel")
@@ -195,6 +228,20 @@ S.BuildLibGUIWindow = function()
             ["modern"] = "Современное"
         }
 
+        S.ClassPanelModeOrder = { "off", "classic", "backdrop" }
+        S.ClassPanelTitle = {
+            ["off"] = "Выключить",
+            ["classic"] = "Классическая",
+            ["backdrop"] = "С подложкой"
+        }
+
+        S.SpellPanelModeOrder = { "classic", "compact", "modern" }
+        S.SpellPanelTitle = {
+            ["classic"] = "Классическая",
+            ["compact"] = "Компактная",
+            ["modern"] = "Современная"
+        }
+
         S.DmgModeOrder = { "off", "on", "crit" }
         S.DmgModeTitle = {
             ["off"] = "Выключить",
@@ -209,8 +256,9 @@ S.BuildLibGUIWindow = function()
 
         S.MarkerModeFieldW = 300
         S.MarkerModeGap = 4
-        S.MarkerModeBtnW = 36
-
+        S.MarkerModeBtnW = 26
+        S.MarkerModeBtnH = 26
+        S.MarkerModeArrowDX = 4
         S.MarkerModeFieldRight = S.MarkerModeBtnW + S.MarkerModeGap
 
         local function CreateSwitchRow(rowName, labelText, prevName, nextName)
@@ -270,13 +318,13 @@ S.BuildLibGUIWindow = function()
                 if not okB or not b then return nil end
                 r:AddChild(b)
                 b:SetName(name)
-                b:SetPlacementPlain({ alignX = WIDGET_ALIGN_HIGH, alignY = WIDGET_ALIGN_CENTER, highPosX = highPosX, posY = 0, sizeX = S.MarkerModeBtnW, sizeY = 24 })
+                b:SetPlacementPlain({ alignX = WIDGET_ALIGN_HIGH, alignY = WIDGET_ALIGN_CENTER, highPosX = highPosX, posY = 0, sizeX = S.MarkerModeBtnW, sizeY = S.MarkerModeBtnH })
                 b:SetTransparentInput(false)
                 b:Show(true)
                 return b
             end
             local prevBtn = AddArrow(S.GetAddonWidget("MenuWidgets", "ArrowLeft"), prevName,
-                S.MarkerModeBtnW + S.MarkerModeGap + S.MarkerModeFieldW + S.MarkerModeGap)
+                S.MarkerModeBtnW + S.MarkerModeGap + S.MarkerModeFieldW + S.MarkerModeGap - S.MarkerModeArrowDX)
             local nextBtn = AddArrow(S.GetAddonWidget("MenuWidgets", "ArrowRight"), nextName, 0)
             r:Show(true)
             return r, valueW, prevBtn, nextBtn
@@ -285,9 +333,18 @@ S.BuildLibGUIWindow = function()
         S.autoHideRow, S.autoHideChk, S.autoHideLbl = CreateGenCheckRow("Row_AutoHide", "Chk_AutoHidePanels", "Скрывать панели быстрого доступа")
         S.hideQuestRow, S.hideQuestChk, S.hideQuestLbl = CreateGenCheckRow("Row_HideQuestPanel", "Chk_HideQuestPanel", "Скрывать панель заданий")
         S.hideEmotesRow, S.hideEmotesChk, S.hideEmotesLbl = CreateGenCheckRow("Row_HideEmotesPanel", "Chk_HideEmotesPanel", "Скрывать панель эмоций")
+        S.hideRaidRow, S.hideRaidChk, S.hideRaidLbl = CreateGenCheckRow("Row_HideRaidPanel", "Chk_HideRaidPanel", "Скрывать панель рейда")
         S.showFpsRow, S.showFpsChk, S.showFpsLbl = CreateGenCheckRow("Row_ShowFpsPing", "Chk_ShowFpsPing", "Отображать счетчик кадров и пинга")
         S.showSparkNameRow, S.showSparkNameChk, S.showSparkNameLbl = CreateGenCheckRow("Row_ShowSparkName", "Chk_ShowSparkName", "Отображать имя персонажа над искрой")
         S.hideEnemyFxRow, S.hideEnemyFxChk, S.hideEnemyFxLbl = CreateGenCheckRow("Row_HideEnemyFx", "Chk_HideEnemyFx", "Отключить ауры и нимбы других игроков")
+
+        S.pnlHeaderRow, S.pnlHeaderLbl = MakeSectionCard("GroupHeader_Pnl", "Btn_PnlHeader", S.GetPnlHeaderY(), S.HEADER_HEIGHT)
+        S.classModeRow, S.classModeVal = CreateSwitchRow(
+            "Row_ClassPanelMode", "Классовая панель", "Chk_ClassPanelModePrev", "Chk_ClassPanelModeNext")
+        S.spellModeRow, S.spellModeVal = CreateSwitchRow(
+            "Row_SpellPanelMode", "Панель умений", "Chk_SpellPanelModePrev", "Chk_SpellPanelModeNext")
+        S.hideSoulExpRow, S.hideSoulExpChk, S.hideSoulExpLbl = CreateGenCheckRow("Row_HideSoulExpPanel", "Chk_HideSoulExpPanel", "Отключить панель опыта искр")
+        S.hideCharExpRow, S.hideCharExpChk, S.hideCharExpLbl = CreateGenCheckRow("Row_HideCharExpPanel", "Chk_HideCharExpPanel", "Отключить панель опыта персонажа")
         S.markerModeRow, S.markerModeVal, S.markerModePrev, S.markerModeNext = CreateSwitchRow(
             "Row_MarkerMode", "Персонажи на мини-карте", "Chk_MarkerModePrev", "Chk_MarkerModeNext")
         S.bankViewRow, S.bankViewVal = CreateSwitchRow(
@@ -406,6 +463,7 @@ S.BuildLibGUIWindow = function()
             S.ToggleMainSettingsWindow()
             return
         elseif wName == "Btn_GenHeader" then S.isGenGroupExpanded = not S.isGenGroupExpanded S.RefreshRowsLayout(false)
+        elseif wName == "Btn_PnlHeader" then S.isPnlGroupExpanded = not S.isPnlGroupExpanded S.RefreshRowsLayout(false)
         elseif wName == "Btn_GroupHeader" then S.isGroupExpanded = not S.isGroupExpanded S.RefreshRowsLayout(false)
         elseif wName == "Btn_EvGroupHeader" then S.isEvGroupExpanded = not S.isEvGroupExpanded S.RefreshRowsLayout(false)
         elseif wName == "Chk_AutoHidePanels" then
@@ -428,6 +486,29 @@ S.BuildLibGUIWindow = function()
             S.UpdateVisualTriggerBoxes(S.lastFullLeftX, S.lastRightWidthX)
             S.PollZonesNow()
             S.ApplyPanelsHoverFade()
+        elseif wName == "Chk_HideRaidPanel" then
+            S.genCfg.hideRaidPanel = not S.genCfg.hideRaidPanel
+            S.SaveCfg()
+            S.RefreshRowsLayout(false)
+            S.UpdateVisualTriggerBoxes(S.lastFullLeftX, S.lastRightWidthX)
+            S.PollZonesNow()
+            S.ApplyPanelsHoverFade()
+        elseif wName == "Chk_ClassPanelModePrev" or wName == "Chk_ClassPanelModeNext" then
+            local order = S.ClassPanelModeOrder or { "off", "classic", "backdrop" }
+            S.CycleMode("classPanelMode", order, wName == "Chk_ClassPanelModeNext")
+        elseif wName == "Chk_SpellPanelModePrev" or wName == "Chk_SpellPanelModeNext" then
+            local order = S.SpellPanelModeOrder or { "classic", "compact", "modern" }
+            S.CycleMode("spellPanelMode", order, wName == "Chk_SpellPanelModeNext")
+        elseif wName == "Chk_HideSoulExpPanel" then
+            S.genCfg.hideSoulExpPanel = not S.genCfg.hideSoulExpPanel
+            S.SaveCfg()
+            S.RefreshRowsLayout(false)
+            if S.PANEL_ApplyVisibility then S.PANEL_ApplyVisibility() end
+        elseif wName == "Chk_HideCharExpPanel" then
+            S.genCfg.hideCharExpPanel = not S.genCfg.hideCharExpPanel
+            S.SaveCfg()
+            S.RefreshRowsLayout(false)
+            if S.PANEL_ApplyVisibility then S.PANEL_ApplyVisibility() end
         elseif wName == "Chk_ShowFpsPing" then
             S.genCfg.showFpsPing = not S.genCfg.showFpsPing
             S.SaveCfg()

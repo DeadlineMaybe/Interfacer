@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<UITexture>
+	<mipSW>-1</mipSW>
+	<mipsNumber>1</mipsNumber>
+	<generateMipChain>false</generateMipChain>
+	<type>DXT5</type>
+	<width>296</width>
+	<height>64</height>
+	<realWidth>295</realWidth>
+	<realHeight>64</realHeight>
+	<disableLODControl>false</disableLODControl>
+	<alphaTex>true</alphaTex>
+	<binaryFileSize>4592</binaryFileSize>
+	<binaryFile href="ClassPanelBackdropDruidTex.(UITexture).bin" />
+	<binaryFileSize2>0</binaryFileSize2>
+	<binaryFile2 href="" />
+	<sourceFile href="ClassPanelBackdropDruid.png" />
+	<sourceFileCRC>0</sourceFileCRC>
+	<wrap>false</wrap>
+	<atlasPart>false</atlasPart>
+	<pool>UNDEFINED</pool>
+</UITexture>

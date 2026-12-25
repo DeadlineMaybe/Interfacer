@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<UIRelatedTexts>
+	<items>
+		<Item>
+			<name>TipLockedHeader</name>
+			<resource href="TipLockedHeader.txt" />
+		</Item>
+		<Item>
+			<name>TipLocked</name>
+			<resource href="TipLocked.txt" />
+		</Item>
+		<Item>
+			<name>TipUnlockedHeader</name>
+			<resource href="TipUnlockedHeader.txt" />
+		</Item>
+		<Item>
+			<name>TipUnlocked</name>
+			<resource href="TipUnlocked.txt" />
+		</Item>
+		<Item>
+			<name>TipSettingsHeader</name>
+			<resource href="TipSettingsHeader.txt" />
+		</Item>
+		<Item>
+			<name>TipSettings</name>
+			<resource href="TipSettings.txt" />
+		</Item>
+		<Item>
+			<name>TipAddonHeader</name>
+			<resource href="TipAddonHeader.txt" />
+		</Item>
+		<Item>
+			<name>TipAddon</name>
+			<resource href="TipAddon.txt" />
+		</Item>
+	</items>
+</UIRelatedTexts>

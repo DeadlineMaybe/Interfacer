@@ -134,6 +134,9 @@ S.UpdateFpsDisplay = function()
         end
         local pingStr = (S.lastMeasuredPingMs and S.lastMeasuredPingMs > 0) and tostring(S.lastMeasuredPingMs) or "--"
         local displayStr = string.format("FPS: %s | PING: %s", fpsVal, pingStr)
-        pcall(function() S.myFpsTextWidget:SetVal("value", S.RusWString(displayStr)) end)
+        if S.lastFpsDisplay ~= displayStr then
+            S.lastFpsDisplay = displayStr
+            pcall(function() S.myFpsTextWidget:SetVal("value", S.RusWString(displayStr)) end)
+        end
     end
 end

@@ -11,11 +11,14 @@
 		<Item href="Interfacer_Fps.lua"/>
 		<Item href="Interfacer_Combat.lua"/>
 		<Item href="Interfacer_Minimap.lua"/>
+		<Item href="Interfacer_ActionBar.lua"/>
 		<Item href="Interfacer_MinimapIcons.lua"/>
 		<Item href="Interfacer_Gui.lua"/>
 		<Item href="Interfacer_Effects.lua"/>
 		<Item href="Interfacer_Bank.lua"/>
 		<Item href="Interfacer_ActionBarGuard.lua"/>
+		<Item href="Interfacer_PanelVisibility.lua"/>
+		<Item href="Interfacer_DragBackdrop.lua"/>
 		<Item href="Interfacer_SparkName.lua"/>
 		<Item href="ScriptInterfacer.lua"/>
 	</ScriptFileRefs>
@@ -45,7 +48,21 @@
 			<groupName>BankFrameWidgets</groupName>
 			<widgets href="Widgets/BankFrame/BankFrameWidgets.(UIRelatedWidgets).xdb"/>
 		</Item>
+		<Item>
+			<groupName>ClassPanelWidgets</groupName>
+			<widgets href="Widgets/ClassPanel/ClassPanelWidgets.(UIRelatedWidgets).xdb"/>
+		</Item>
+		<Item>
+			<groupName>ActionBarWidgets</groupName>
+			<widgets href="Widgets/ActionBar/ActionBarWidgets.(UIRelatedWidgets).xdb"/>
+		</Item>
 	</widgetGroups>
+		<textsGroups>
+		<Item>
+			<groupName>Tip</groupName>
+			<texts href="Texts/TipTexts.(UIRelatedTexts).xdb" />
+		</Item>
+	</textsGroups>
 	<texturesGroups>
 		<Item>
 			<groupName>PlayerClasses</groupName>

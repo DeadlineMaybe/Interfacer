@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<UIRelatedWidgets>
+	<items>
+		<Item>
+			<name>ActionBarBg</name>
+			<widget href="ActionBarBg.(WidgetPanel).xdb" />
+		</Item>
+		<Item>
+			<name>GearRed</name>
+			<widget href="GearRed.(WidgetPanel).xdb" />
+		</Item>
+	</items>
+</UIRelatedWidgets>

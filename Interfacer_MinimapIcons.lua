@@ -84,7 +84,7 @@ local function RawOf(w)
     if not w then return nil end
     local cached = IC.rawByWrapper[w]
     if cached then return cached end
-    local ok, raw = pcall(function() return w:GetRaw() end)
+    local ok, raw = pcall(w.GetRaw, w)
     if not ok or raw == nil then return w end
     IC.rawByWrapper[w] = raw
     return raw
@@ -243,46 +243,62 @@ local function EntryKey(w, oid)
     return "x" .. tostring(w)
 end
 
-local function LiveMarkers()
-    local out, seen = {}, {}
-    local bound = IC.bound
-    local function push(w, oid, name)
-        if not Valid(w) then return end
-        if seen[w] then return end
-        seen[w] = true
+local lmOut = {}
+local lmSeen = {}
+local lmBound = nil
 
-        if oid == nil and bound then oid = bound[w] end
-        out[#out + 1] = { w = w, oid = oid, name = name, key = EntryKey(w, oid) }
+local function LmPush(w, oid, name)
+    if not Valid(w) then return end
+    if lmSeen[w] then return end
+    lmSeen[w] = true
+
+    if oid == nil and lmBound then oid = lmBound[w] end
+    local slot = lmOut[#lmOut + 1]
+    if slot then
+        slot.w = w
+        slot.oid = oid
+        slot.name = name
+        slot.key = EntryKey(w, oid)
+    else
+        lmOut[#lmOut + 1] = { w = w, oid = oid, name = name, key = EntryKey(w, oid) }
     end
-    for w in pairs(IC.widgets) do
-        if not Valid(w) then
-            IC.widgets[w] = nil
-            IC.styled[w] = nil
+end
+
+local function LiveMarkers()
+    for i = #lmOut, 1, -1 do lmOut[i] = nil end
+    for k in pairs(lmSeen) do lmSeen[k] = nil end
+    lmBound = IC.bound
+
+    local w, oid, e
+    for w2 in pairs(IC.widgets) do
+        if not Valid(w2) then
+            IC.widgets[w2] = nil
+            IC.styled[w2] = nil
         else
-            push(w, ReadField(w, "objectId"))
+            LmPush(w2, ReadField(w2, "objectId"))
         end
     end
-    for w, e in pairs(IC.scanned) do
-        if not Valid(w) then
-            IC.scanned[w] = nil
-            IC.styled[w] = nil
+    for w2, e2 in pairs(IC.scanned) do
+        if not Valid(w2) then
+            IC.scanned[w2] = nil
+            IC.styled[w2] = nil
         else
-            push(w, ReadField(w, "objectId"), e.name)
+            LmPush(w2, ReadField(w2, "objectId"), e2.name)
         end
     end
-    for oid, e in pairs(IC.markers) do
-        if Valid(e.w) then
-            local cur = ReadField(e.w, "objectId")
-            if cur == oid then
-                push(e.w, oid)
+    for oid2, e2 in pairs(IC.markers) do
+        if Valid(e2.w) then
+            local cur = ReadField(e2.w, "objectId")
+            if cur == oid2 then
+                LmPush(e2.w, oid2)
             else
-                IC.markers[oid] = nil
+                IC.markers[oid2] = nil
             end
         else
-            IC.markers[oid] = nil
+            IC.markers[oid2] = nil
         end
     end
-    return out
+    return lmOut
 end
 
 local function MemberTextures()
@@ -329,12 +345,17 @@ end
 
 local function ChildNamed(parent, name)
     if not Valid(parent) then return nil end
-    local ok, w = pcall(function() return parent:GetChildUnchecked(name, false) end)
+    local ok, w = pcall(parent.GetChildUnchecked, parent, name, false)
     if ok and Valid(w) then return w end
     return nil
 end
 
+local markersCache = nil
+
 local function MarkerContainer()
+    if Valid(markersCache) then return markersCache end
+    markersCache = nil
+
     local root = S.mm and S.mm.root
     if not Valid(root) then return nil end
     local square = S.mm and S.mm.square
@@ -346,7 +367,12 @@ local function MarkerContainer()
     if not Valid(engine) then return nil end
     local markers = ChildNamed(engine, "Markers")
     if not Valid(markers) then return nil end
+    markersCache = markers
     return markers
+end
+
+function S.MMI_ResetContainerCache()
+    markersCache = nil
 end
 
 local function CollectMarker(ch, name)
@@ -364,10 +390,10 @@ local function WalkTree(start, maxDepth, budget)
     while #stack > 0 and budget.n > 0 do
         local item = table.remove(stack)
         budget.n = budget.n - 1
-        local okC, chs = pcall(function() return item.w:GetNamedChildren() end)
+        local okC, chs = pcall(item.w.GetNamedChildren, item.w)
         if okC and type(chs) == "table" then
             for _, ch in ipairs(chs) do
-                local okN, nm = pcall(function() return ch:GetName() end)
+                local okN, nm = pcall(ch.GetName, ch)
                 local name = (okN and type(nm) == "string") and nm or ""
                 if string.find(name, "Mark", 1, true) then
                     CollectMarker(ch, name)
@@ -380,19 +406,26 @@ local function WalkTree(start, maxDepth, budget)
     end
 end
 
+local scanFallbackMs = 0
+local SCAN_FALLBACK_EVERY_MS = 5000
+
 local function ScanMarkers()
     local wt = MarkerContainer()
     if wt then
-        local okC, chs = pcall(function() return wt:GetNamedChildren() end)
+        local okC, chs = pcall(wt.GetNamedChildren, wt)
         if okC and type(chs) == "table" then
             for _, ch in ipairs(chs) do
-                local okN, nm = pcall(function() return ch:GetName() end)
+                local okN, nm = pcall(ch.GetName, ch)
                 local name = (okN and type(nm) == "string") and nm or ""
                 CollectMarker(ch, name)
             end
         end
         return
     end
+
+    local nowMs = (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0
+    if (nowMs - scanFallbackMs) < SCAN_FALLBACK_EVERY_MS then return end
+    scanFallbackMs = nowMs
 
     if S.mm then
         local budget = { n = 900 }
@@ -688,7 +721,7 @@ local function PlaceLabel(lbl, anchorPx, cy, s, rightOfIcon)
     local root = S.mm and S.mm.root
     local lowAbs = IC.api.lowAbs
     if lowAbs == nil or not Valid(lbl) or not Valid(root) then return false end
-    local ok, rr = pcall(function() return root:GetRealRect() end)
+    local ok, rr = pcall(root.GetRealRect, root)
     if not ok or type(rr) ~= "table" or type(rr.x1) ~= "number" then return false end
     local leftPx
     if rightOfIcon then
@@ -735,7 +768,7 @@ local function PlaceIcon(w, anchorPx, cy, s)
     local root = S.mm and S.mm.root
     local lowAbs = IC.api.lowAbs
     if lowAbs == nil or not Valid(w) or not Valid(root) then return false end
-    local ok, rr = pcall(function() return root:GetRealRect() end)
+    local ok, rr = pcall(root.GetRealRect, root)
     if not ok or type(rr) ~= "table" or type(rr.x1) ~= "number" then return false end
     local half = (ICON_SIZE * s) / 2
     pcall(function()
@@ -777,12 +810,12 @@ local function Step(createLabels)
         if next(IC.labels) then ClearLabels() end
         return
     end
-    local okM, mapR = pcall(function() return holder:GetRealRect() end)
+    local okM, mapR = pcall(holder.GetRealRect, holder)
     if not okM or type(mapR) ~= "table" or type(mapR.x1) ~= "number" then
         if next(IC.labels) then ClearLabels() end
         return
     end
-    local okF, fade = pcall(function() return holder:GetFade() end)
+    local okF, fade = pcall(holder.GetFade, holder)
     local mapVisible = (not okF) or (type(fade) ~= "number") or fade > 0.5
     local s = Scale()
     if type(s) ~= "number" or s <= 0 then s = 1 end
@@ -796,10 +829,10 @@ local function Step(createLabels)
         if not key then return end
 
         if mode ~= MODE_NAME then
-            local okV, vis = pcall(function() return w:IsVisible() end)
+            local okV, vis = pcall(w.IsVisible, w)
             if okV and not vis then return end
         end
-        local okR, r = pcall(function() return w:GetRealRect() end)
+        local okR, r = pcall(w.GetRealRect, w)
         if not okR or type(r) ~= "table" or type(r.x1) ~= "number" or r.x2 <= r.x1 then return end
         local cx, cy = (r.x1 + r.x2) / 2, (r.y1 + r.y2) / 2
         if cx < mapR.x1 or cx > mapR.x2 or cy < mapR.y1 or cy > mapR.y2 then return end

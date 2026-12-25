@@ -2,6 +2,60 @@ local S = Interfacer_S
 
 local fadedOut = setmetatable({}, { __mode = "k" })
 
+local innerCache = setmetatable({}, { __mode = "k" })
+
+local function InnerOf(b)
+    local cached = innerCache[b]
+    if cached then
+        local ok, valid = pcall(function() return cached:IsValid() end)
+        if ok and valid == true then return cached end
+        innerCache[b] = nil
+    end
+    local inner = b:GetChildUnchecked("Button", false) or b:GetChildUnchecked("Icon", false)
+    if inner then innerCache[b] = inner end
+    return inner
+end
+
+S.InnerOf = InnerOf
+
+local transparentPrev = setmetatable({}, { __mode = "k" })
+
+local function SetTransparentDeep(w, transparent, depth)
+    if not w then return end
+    if (depth or 0) > 4 then return end
+    if transparent then
+        if transparentPrev[w] == nil then
+            local ok, cur = pcall(function() return w:GetTransparentInput() end)
+            transparentPrev[w] = (ok and cur) or false
+        end
+        local okC, curNow = pcall(function() return w:GetTransparentInput() end)
+        if not (okC and curNow == true) then
+            pcall(function() w:SetTransparentInput(true) end)
+        end
+    else
+        local prev = transparentPrev[w]
+        if prev ~= nil then
+            transparentPrev[w] = nil
+            local okC, curNow = pcall(function() return w:GetTransparentInput() end)
+            if not (okC and curNow == prev) then
+                pcall(function() w:SetTransparentInput(prev) end)
+            end
+        end
+    end
+    if w.GetNamedChildren then
+        local okC, chs = pcall(function() return w:GetNamedChildren() end)
+        if okC and type(chs) == "table" then
+            for _, ch in pairs(chs) do
+                SetTransparentDeep(ch, transparent, (depth or 0) + 1)
+            end
+        end
+    end
+end
+S.SetTransparentDeep = SetTransparentDeep
+
+local SWEEP_EVERY = 10
+local SWEEP_CALLS = 0
+
 function S.RecordButtonRestSizes(n, b)
     local cached = S.stockSizes[n]
     if cached and cached.src ~= b then
@@ -21,6 +75,12 @@ function S.RecordButtonRestSizes(n, b)
                 if tmp.DestroyWidget then tmp:DestroyWidget() else tmp:Show(false) end
             end
         end
+        local MAX_W = 64
+        local MAX_H = 64
+        if type(bw) ~= "number" or bw <= 0 or bw > MAX_W then bw = 32 end
+        if type(bh) ~= "number" or bh <= 0 or bh > MAX_H then bh = 32 end
+        if type(iw) ~= "number" or iw <= 0 or iw > MAX_W then iw = bw end
+        if type(ih) ~= "number" or ih <= 0 or ih > MAX_H then ih = bh end
         S.stockSizes[n] = { w = bw, h = bh, iw = iw, ih = ih, src = b }
     end
     return S.stockSizes[n]
@@ -57,9 +117,13 @@ S.AlignAllButtonsToCorners = function(customOrder)
         if n == S.RIGHT_HEADER_KEY then
             inRight = true
         else
+            local okBtn, errBtn = pcall(function()
             local b = S.FindPinBtn(lSide, rSide, n)
             if b then
-                local inner = b:GetChildUnchecked("Button", false) or b:GetChildUnchecked("Icon", false)
+                S.placedThisPass = S.placedThisPass or {}
+                S.placedThisPass[b] = true
+
+                local inner = InnerOf(b)
                 local sz = S.RecordButtonRestSizes(n, b)
 
                 local en = true
@@ -74,22 +138,36 @@ S.AlignAllButtonsToCorners = function(customOrder)
                     if not okV or not vis then b:Show(true) end
                 end
                 if S.cfg[n] == false or not en then
-                    fadedOut[b] = true
-                    b:SetFade(0.0)
-                    local p = b:GetPlacementPlain()
-                    p.alignX, p.alignY, p.posX, p.posY = WIDGET_ALIGN_LOW, WIDGET_ALIGN_LOW, -2000, 2000
-                    b:SetPlacementPlain(p)
+                    if not fadedOut[b] then
+                        fadedOut[b] = true
+                        local okF, curFade = pcall(function() return b:GetFade() end)
+                        if not (okF and type(curFade) == "number" and curFade == 0) then
+                            pcall(function() b:SetFade(0.0) end)
+                        end
+                        SetTransparentDeep(b, true, 0)
+                        pcall(function() b:Show(false) end)
+                    else
+                        local okF, curFade = pcall(function() return b:GetFade() end)
+                        if okF and type(curFade) == "number" and curFade ~= 0 then
+                            pcall(function() b:SetFade(0.0) end)
+                        end
+                        SetTransparentDeep(b, true, 0)
+                        local okV, visNow = pcall(function() return b:IsVisible() end)
+                        if okV and visNow then pcall(function() b:Show(false) end) end
+                    end
                 else
                     if fadedOut[b] then
                         fadedOut[b] = nil
-                        b:SetFade(1.0)
-                        local okVis, vis = pcall(function() return b:IsVisible() end)
-                        if not okVis or not vis then pcall(function() b:Show(true) end) end
+                        pcall(function() b:SetFade(1.0) end)
+                        SetTransparentDeep(b, false, 0)
+                        pcall(function() b:Show(true) end)
                     end
                     local okVis2, vis2 = pcall(function() return b:IsVisible() end)
                     if okVis2 and vis2 then
                         local targetParent = inRight and rSide or lSide
-                        if b.GetParent and b:GetParent() ~= targetParent then targetParent:AddChild(b) end
+                        if b.GetParent and S.LooksLikePinButton and S.LooksLikePinButton(b) then
+                            if b:GetParent() ~= targetParent then targetParent:AddChild(b) end
+                        end
                         local itNow = {
                             btn = b, inner = inner,
                             baseW = sz and sz.w, baseH = sz and sz.h,
@@ -110,6 +188,7 @@ S.AlignAllButtonsToCorners = function(customOrder)
                     end
                 end
             end
+            end)
         end
     end
 
@@ -128,7 +207,7 @@ S.AlignAllButtonsToCorners = function(customOrder)
                 sizeX = (p.alignX == WIDGET_ALIGN_BOTH or p.sizeX == 100) and sz.w or p.sizeX,
                 sizeY = (p.alignX == WIDGET_ALIGN_BOTH or p.sizeX == 100) and sz.h or p.sizeY
             }
-            if S.PlacementDiffers(b, want) then b:SetPlacementPlain(want) end
+            if S.PlacementTableDiffers(p, want) then b:SetPlacementPlain(want) end
         end
         table.insert(S.currentLeftWidgets, it)
         curLeftX = curLeftX + S.GetVisualButtonWidth(n, b) + 2 + ((n == "ItemMall" or n == "Bag") and 2 or 0)
@@ -150,7 +229,7 @@ S.AlignAllButtonsToCorners = function(customOrder)
                 sizeX = (p.alignX == WIDGET_ALIGN_BOTH or p.sizeX == 100) and sz.w or p.sizeX,
                 sizeY = (p.alignX == WIDGET_ALIGN_BOTH or p.sizeX == 100) and sz.h or p.sizeY
             }
-            if S.PlacementDiffers(b, want) then b:SetPlacementPlain(want) end
+            if S.PlacementTableDiffers(p, want) then b:SetPlacementPlain(want) end
         end
         table.insert(S.currentRightWidgets, it)
         curRightHighX = curRightHighX + S.GetVisualButtonWidth(n, b) + 2 + ((n == "Bag" and 2) or 0)
@@ -163,28 +242,60 @@ S.AlignAllButtonsToCorners = function(customOrder)
 
     local placed = S.placedThisPass
     if placed then
-        local function Sweep(w, depth)
-            if not w or depth > 6 then return end
-            local okCh, kids = pcall(function() return w:GetNamedChildren() end)
-            if not okCh or type(kids) ~= "table" then return end
-            for _, ch in pairs(kids) do
-                local okV, vc = pcall(function() return ch:GetVariantCount() end)
-                local okG, v = pcall(function() return ch:GetVariant() end)
-                local isPin = (okV and type(vc) == "number") or (okG and type(v) == "number")
-                if isPin and not placed[ch] then
-                    local okP, pl = pcall(function() return ch:GetPlacementPlain() end)
-                    if okP and type(pl) == "table" and type(pl.posX) == "number"
-                        and not (pl.posX <= -1000 and pl.posY <= -1000) then
-                        pcall(function() ch:SetFade(0.0) end)
-                        pl.alignX, pl.alignY, pl.posX, pl.posY = WIDGET_ALIGN_LOW, WIDGET_ALIGN_LOW, -4000, -4000
-                        pcall(function() ch:SetPlacementPlain(pl) end)
+        local keyParts = {}
+        for i = 1, #leftActive do keyParts[#keyParts + 1] = leftActive[i].name end
+        keyParts[#keyParts + 1] = "|"
+        for i = 1, #rightActive do keyParts[#keyParts + 1] = rightActive[i].name end
+        local placedKey = table.concat(keyParts, ",")
+
+        SWEEP_CALLS = SWEEP_CALLS + 1
+        local needSweep = (S.sweepKey ~= placedKey) or (SWEEP_CALLS >= SWEEP_EVERY)
+        if needSweep then
+            SWEEP_CALLS = 0
+            S.sweepKey = placedKey
+
+            local SWEEP_SKIP_NAMES = {
+                TrigZone_Left = true, TrigZone_Right = true,
+                TrigZone_Quest = true, TrigZone_Emotes = true,
+                FastLevelup = true, Guild = true,
+            }
+
+            local function SweepSkip(w)
+                local okN, nm = pcall(function() return w:GetName() end)
+                if okN and type(nm) == "string" and SWEEP_SKIP_NAMES[nm] then return true end
+                local okT, tp = pcall(function() return w:GetTransparentInput() end)
+                if okT and tp == true then
+                    local okP, pr = pcall(function() return w:GetPriority() end)
+                    if okP and type(pr) == "number" and pr <= 0 then return true end
+                end
+                return false
+            end
+
+            local function Sweep(w, depth)
+                if not w or depth > 6 then return end
+                local okCh, kids = pcall(function() return w:GetNamedChildren() end)
+                if not okCh or type(kids) ~= "table" then return end
+                for _, ch in pairs(kids) do
+                    if SweepSkip(ch) then
+                    else
+                        local okV, vc = pcall(function() return ch:GetVariantCount() end)
+                        local okG, v = pcall(function() return ch:GetVariant() end)
+                        local isPin = (okV and type(vc) == "number") or (okG and type(v) == "number")
+                        if isPin and not placed[ch] then
+                            local okP, pl = pcall(function() return ch:GetPlacementPlain() end)
+                            if okP and type(pl) == "table" and type(pl.posX) == "number"
+                                and not (pl.posX <= -1000 and pl.posY <= -1000) then
+                                pcall(function() ch:SetFade(0.0) end)
+                                pcall(function() ch:Show(false) end)
+                            end
+                        end
+                        if not isPin then Sweep(ch, depth + 1) end
                     end
                 end
-                if not isPin then Sweep(ch, depth + 1) end
             end
+            Sweep(lSide, 0)
+            Sweep(rSide, 0)
         end
-        Sweep(lSide, 0)
-        Sweep(rSide, 0)
     end
 end
 
@@ -193,12 +304,20 @@ local CARD_GAP = 10
 local CARD_BOTTOM_PAD = 10
 
 function S.GetGenCardH()
-    local rows = 9 + ((S.genCfg and S.genCfg.dmgDisplayOn) and 5 or 0)
+    local rows = 10 + ((S.genCfg and S.genCfg.dmgDisplayOn) and 5 or 0)
     return S.isGenGroupExpanded and (S.HEADER_HEIGHT + 2 + rows * S.ROW_HEIGHT + CARD_BOTTOM_PAD) or CARD_COLLAPSED_H
 end
 
-function S.GetPinHeaderY()
+function S.GetPnlCardH()
+    return S.isPnlGroupExpanded and (S.HEADER_HEIGHT + 2 + 4 * S.ROW_HEIGHT + CARD_BOTTOM_PAD) or CARD_COLLAPSED_H
+end
+
+function S.GetPnlHeaderY()
     return S.TOP_PAD + S.GetGenCardH() + CARD_GAP
+end
+
+function S.GetPinHeaderY()
+    return S.GetPnlHeaderY() + S.GetPnlCardH() + CARD_GAP
 end
 
 S.pinVisibleCount = nil
@@ -240,19 +359,23 @@ function S.VisibleEntries(list, map, visibleMap)
 end
 
 function S.AnimateRowToY(panel, name, targetY, animate, tMap)
-    if not panel or (tMap[name] == targetY and animate) then return end
+    if not panel then return end
+    if tMap[name] == targetY then return end
     local prevY, indentX = tMap[name], S.CHILD_INDENT
     tMap[name] = targetY
     if panel.FinishMoveEffect then panel:FinishMoveEffect() end
-    local pFrom, pTo = panel:GetPlacementPlain(), panel:GetPlacementPlain()
+    local pFrom = panel:GetPlacementPlain()
     if prevY ~= nil then pFrom.posY = prevY end
     pFrom.alignX, pFrom.alignY, pFrom.posX, pFrom.highPosX, pFrom.sizeY = WIDGET_ALIGN_BOTH, WIDGET_ALIGN_LOW, indentX, indentX, S.ROW_HEIGHT
-    pTo.alignX, pTo.alignY, pTo.posX, pTo.highPosX, pTo.posY, pTo.sizeY = WIDGET_ALIGN_BOTH, WIDGET_ALIGN_LOW, indentX, indentX, targetY, S.ROW_HEIGHT
-    if animate and panel.PlayMoveEffect and math.abs((pFrom.posY or targetY) - targetY) > 1 then
+    if animate and panel.PlayMoveEffect and math.abs((prevY or targetY) - targetY) > 1 then
+        local pTo = {}
+        for k, v in pairs(pFrom) do pTo[k] = v end
+        pTo.posY = targetY
         panel:SetPlacementPlain(pFrom)
         panel:PlayMoveEffect(pFrom, pTo, 110, EA_MONOTONOUS_INCREASE)
     else
-        panel:SetPlacementPlain(pTo)
+        pFrom.posY = targetY
+        panel:SetPlacementPlain(pFrom)
     end
 end
 
@@ -357,11 +480,42 @@ local ICON_TEXT_CHILDREN = {
     ["Shield"] = true,
     ["Count"] = true, ["Text"] = true, ["Label"] = true, ["Bonus"] = true,
     ["Notification"] = true, ["Notify"] = true, ["Counter"] = true,
-    ["Amount"] = true, ["Number"] = true, ["Title"] = true, ["Caption"] = true
+    ["Amount"] = true, ["Number"] = true, ["Title"] = true, ["Caption"] = true,
+    ["Name"] = true, ["Value"] = true, ["Desc"] = true, ["Description"] = true,
+    ["State"] = true, ["Status"] = true, ["Info"] = true, ["Message"] = true,
+    ["Note"] = true, ["Hint"] = true, ["SubText"] = true, ["SubLabel"] = true,
 }
 
+local ICON_TEXT_NAME_HINTS = {
+    "text", "label", "caption", "title", "desc", "value", "name",
+    "message", "hint", "status", "state", "note", "tooltip",
+}
+
+local function NameLooksTextual(cn)
+    if type(cn) ~= "string" or cn == "" then return false end
+    local low = string.lower(cn)
+    for i = 1, #ICON_TEXT_NAME_HINTS do
+        if string.find(low, ICON_TEXT_NAME_HINTS[i], 1, true) then return true end
+    end
+    return false
+end
+
 local function ReadProbe(name)
-    return nil
+    local fnName = AVAILABILITY_PROBES[name]
+    if not fnName then return nil end
+
+    local function Try(lib)
+        if not lib then return nil end
+        local fn = lib[fnName]
+        if type(fn) ~= "function" then return nil end
+        local ok, v = pcall(fn)
+        if ok and type(v) == "boolean" then return v end
+        return nil
+    end
+
+    local v = Try(avatar)
+    if v ~= nil then return v end
+    return Try(common)
 end
 
 local function IsTextWidget(w)
@@ -382,10 +536,13 @@ function S.ApplyEventRowText(r, n, isActive, dynWStr, origBtn, available)
         r.lbl:SetFade(available ~= false and S.evCfg[n] and isActive and 1.0 or 0.38)
         return
     end
-    local raw = S.TooltipTitleValueOfWidget(origBtn)
-    if raw then
-        r.lbl:SetVal("value", raw)
-    else
+
+    local setDone = false
+    if dynWStr then
+        setDone = pcall(function() r.lbl:SetVal("value", dynWStr) end)
+    end
+
+    if not setDone then
         local plain = WsToPlain(dynWStr)
         if plain and string.len(plain) > 0 then
             r.lbl:SetVal("value", S.RusWString(plain))
@@ -399,7 +556,6 @@ function S.ApplyEventRowText(r, n, isActive, dynWStr, origBtn, available)
     if available ~= false and S.evCfg[n] and isActive then fade = 1.0 end
     r.lbl:SetFade(fade)
 end
-
 S.BUTTON_MIN_LEVEL = {
     BulletinBoard = 4,
     Calendar = 4,
@@ -464,22 +620,27 @@ function S.ButtonAvailable(name, b, pinMenuReady, level)
         if pinMenuReady then return false end
         return nil
     end
+
+    local probe = ReadProbe(name)
+    if probe == true then return true end
+    if probe == false then return false end
+
     local state = S.ButtonStateOf(b)
     if state == "ACTIVE" then return true end
     if state == "INACTIVE" or state == "HIDE" then return false end
-
-    local value = ReadProbe(name)
-    if value == false then return false end
 
     local okEn, en = pcall(function() return b:IsEnabled() end)
     if okEn and en == false then return false end
 
     local okVis, vis = pcall(function() return b:IsVisible() end)
-    if okVis and vis == false then return false end
+    if okVis and vis == false and not fadedOut[b]
+        and not (S.evFadedOut and S.evFadedOut[b]) then
+        return false
+    end
     return nil
 end
 
-function S.ApplyRowState(r, isOn, available)
+function S.ApplyRowState(r, isOn, available, preferClean)
     if not r then return end
 
     local usable = available ~= false
@@ -489,7 +650,7 @@ function S.ApplyRowState(r, isOn, available)
     elseif isOn then
         iconFade = 1.0
     end
-    S.SetRowIcon(r, iconFade)
+    S.SetRowIcon(r, iconFade, preferClean)
     if r.icon then
         local wantIconShown = usable and r.origBtn ~= nil
         if r.lastIconShown ~= wantIconShown then
@@ -539,37 +700,133 @@ function S.RowIsUsable(name)
     return v == true
 end
 
+function S.ResetButtonCaches(reason)
+    if S.ResetPinCache then S.ResetPinCache() end
+
+    S.stockSizes = {}
+
+    do
+        local kept = {}
+        for _, n in ipairs({ "Event01", "Event02", "Event03", "Event04", "Event05", "WishLamp" }) do
+            if S.evStockSizes and S.evStockSizes[n] then kept[n] = S.evStockSizes[n] end
+        end
+        S.evStockSizes = kept
+    end
+
+    S.rowAvailable = {}
+
+    S.sweepKey = nil
+
+    S._rowWidgetState = setmetatable({}, { __mode = "k" })
+
+    local function ResetRow(r)
+        if not r then return end
+        if r.icon then
+            pcall(function() r.icon:DestroyWidget() end)
+            r.icon = nil
+        end
+        r.iconFromClone = nil
+        r.iconSrcBtn = nil
+        r.iconVariant = nil
+        r.decorVariant = nil
+        r.lastTex = nil
+        r.lastApiTex = nil
+        r.lastIconFade = nil
+        r.lastLblFade = nil
+        r.lastVariant = nil
+        r.lastUsable = nil
+        r.lastPanelFade = nil
+        r.lastShown = nil
+        r.lastPriority = nil
+        r.lastLblVal = nil
+        r.available = nil
+    end
+
+    if S.rowsByName then
+        for _, r in pairs(S.rowsByName) do ResetRow(r) end
+    end
+    if S.evRowsByName then
+        for _, r in pairs(S.evRowsByName) do ResetRow(r) end
+    end
+
+    S.buttonCacheResetReason = reason
+    S.buttonCacheResetMs = (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0
+end
+
 S.RefreshRowsLayout = function(animate)
 
     local lSide, rSide = S.GetPinSides()
 
     local pinMenuReady = (lSide ~= nil)
-    if S.genHeaderRow then
-        S.genHeaderRow:SetPriority(1)
-        S.genHeaderRow:SetPlacementPlain({ alignX = WIDGET_ALIGN_BOTH, alignY = WIDGET_ALIGN_LOW, posX = 0, highPosX = 0, posY = S.TOP_PAD, sizeY = S.GetGenCardH() })
-        S.genHeaderRow:Show(true)
+    local wState = S._rowWidgetState
+    if not wState then
+        wState = setmetatable({}, { __mode = "k" })
+        S._rowWidgetState = wState
     end
-    if S.genHeaderLbl then S.genHeaderLbl:SetVal("value", S.RusWString("Общие настройки")) end
+    local function WS(w)
+        local s = wState[w]
+        if not s then s = {} wState[w] = s end
+        return s
+    end
+    local function HeaderWidget(row, priority, placement, visible)
+        if not row then return end
+        local s = WS(row)
+        if s.lastPriority ~= priority then
+            s.lastPriority = priority
+            row:SetPriority(priority)
+        end
+        if s.lastPlacement == nil or S.PlacementTableDiffers(s.lastPlacement, placement) then
+            s.lastPlacement = placement
+            row:SetPlacementPlain(placement)
+        end
+        if s.lastShown ~= visible then
+            s.lastShown = visible
+            row:Show(visible)
+        end
+    end
+    local function HeaderLabel(lbl, text)
+        if not lbl then return end
+        local want = S.RusWString(text)
+        local s = WS(lbl)
+        if s.lastVal ~= want then
+            s.lastVal = want
+            lbl:SetVal("value", want)
+        end
+    end
+    HeaderWidget(S.genHeaderRow, 1, { alignX = WIDGET_ALIGN_BOTH, alignY = WIDGET_ALIGN_LOW, posX = 0, highPosX = 0, posY = S.TOP_PAD, sizeY = S.GetGenCardH() }, true)
+    HeaderLabel(S.genHeaderLbl, "Общие настройки")
     local genRows = {
         { S.autoHideRow, S.autoHideLbl, S.autoHideChk, S.genCfg.autoHidePanels },
         { S.hideQuestRow, S.hideQuestLbl, S.hideQuestChk, S.genCfg.hideQuestPanel },
         { S.hideEmotesRow, S.hideEmotesLbl, S.hideEmotesChk, S.genCfg.hideEmotesPanel },
+        { S.hideRaidRow, S.hideRaidLbl, S.hideRaidChk, S.genCfg.hideRaidPanel },
         { S.showFpsRow, S.showFpsLbl, S.showFpsChk, S.genCfg.showFpsPing },
         { S.showSparkNameRow, S.showSparkNameLbl, S.showSparkNameChk, S.genCfg.showSparkName },
     }
     for idx, entry in ipairs(genRows) do
         local row, lbl, chk, enabled = entry[1], entry[2], entry[3], entry[4]
         if row then
-            row:SetPriority(10)
-            row:SetPlacementPlain({
+            HeaderWidget(row, 10, {
                 alignX = WIDGET_ALIGN_BOTH, alignY = WIDGET_ALIGN_LOW,
                 posX = S.CHILD_INDENT, highPosX = S.CHILD_INDENT,
                 posY = S.TOP_PAD + S.HEADER_HEIGHT + 2 + (idx - 1) * S.ROW_HEIGHT,
                 sizeY = S.ROW_HEIGHT
-            })
-            row:Show(S.isGenGroupExpanded)
-            if lbl then lbl:SetFade(1.0) end
-            if chk then chk:SetVariant(enabled and 1 or 0) end
+            }, S.isGenGroupExpanded)
+            if lbl then
+                local ls = WS(lbl)
+                if ls.lastFade ~= 1.0 then
+                    ls.lastFade = 1.0
+                    lbl:SetFade(1.0)
+                end
+            end
+            if chk then
+                local v = enabled and 1 or 0
+                local cs = WS(chk)
+                if cs.lastVariant ~= v then
+                    cs.lastVariant = v
+                    chk:SetVariant(v)
+                end
+            end
         end
     end
     local function GenRowY(idx)
@@ -579,32 +836,30 @@ S.RefreshRowsLayout = function(animate)
         if not row then return end
 
         local x = indent or S.CHILD_INDENT
-        row:SetPriority(10)
-        row:SetPlacementPlain({
+        HeaderWidget(row, 10, {
             alignX = WIDGET_ALIGN_BOTH, alignY = WIDGET_ALIGN_LOW,
             posX = x, highPosX = S.CHILD_INDENT,
             posY = GenRowY(idx), sizeY = S.ROW_HEIGHT
-        })
-        row:Show(visible)
+        }, visible)
     end
 
     local SUB_INDENT = S.CHILD_INDENT + 14
 
-    PlaceGenRow(S.hideEnemyFxRow, 6, S.isGenGroupExpanded)
+    PlaceGenRow(S.hideEnemyFxRow, 7, S.isGenGroupExpanded)
     if S.hideEnemyFxLbl then S.hideEnemyFxLbl:SetFade(1.0) end
     if S.hideEnemyFxChk then S.hideEnemyFxChk:SetVariant(S.genCfg.hideEnemyFx and 1 or 0) end
-    PlaceGenRow(S.bankViewRow, 7, S.isGenGroupExpanded)
+    PlaceGenRow(S.bankViewRow, 8, S.isGenGroupExpanded)
     if S.bankViewVal then
         local titles = S.BankViewTitle or {}
         S.bankViewVal:SetVal("value", S.RusWString(titles[S.genCfg.bankView or "classic"] or titles["classic"] or ""))
     end
-    PlaceGenRow(S.markerModeRow, 8, S.isGenGroupExpanded)
-    PlaceGenRow(S.dmgDisplayRow, 9, S.isGenGroupExpanded)
+    PlaceGenRow(S.markerModeRow, 9, S.isGenGroupExpanded)
+    PlaceGenRow(S.dmgDisplayRow, 10, S.isGenGroupExpanded)
     if S.dmgDisplayLbl then S.dmgDisplayLbl:SetFade(1.0) end
     if S.dmgDisplayChk then S.dmgDisplayChk:SetVariant(S.genCfg.dmgDisplayOn and 1 or 0) end
     local dmgOpen = S.isGenGroupExpanded and S.genCfg.dmgDisplayOn
     for i, sw in ipairs(S.dmgSwitchRows or {}) do
-        PlaceGenRow(sw.row, 9 + i, dmgOpen, SUB_INDENT)
+        PlaceGenRow(sw.row, 10 + i, dmgOpen, SUB_INDENT)
         if sw.val then
             local order = sw.order or {}
             local titles = sw.titles or {}
@@ -619,6 +874,41 @@ S.RefreshRowsLayout = function(animate)
         local titles = S.MarkerModeTitle or {}
         S.markerModeVal:SetVal("value", S.RusWString(titles[markerMode] or titles["class"] or ""))
     end
+
+    local pnlHdrY = S.GetPnlHeaderY()
+    HeaderWidget(S.pnlHeaderRow, 1, { alignX = WIDGET_ALIGN_BOTH, alignY = WIDGET_ALIGN_LOW, posX = 0, highPosX = 0, posY = pnlHdrY, sizeY = S.GetPnlCardH() }, true)
+    HeaderLabel(S.pnlHeaderLbl, "Панель умений")
+    local function PnlRowY(idx)
+        return pnlHdrY + S.HEADER_HEIGHT + 2 + (idx - 1) * S.ROW_HEIGHT
+    end
+    local function PlacePnlRow(row, idx, visible)
+        if not row then return end
+        HeaderWidget(row, 10, {
+            alignX = WIDGET_ALIGN_BOTH, alignY = WIDGET_ALIGN_LOW,
+            posX = S.CHILD_INDENT, highPosX = S.CHILD_INDENT,
+            posY = PnlRowY(idx), sizeY = S.ROW_HEIGHT
+        }, visible)
+    end
+
+    local pnlOpen = S.isPnlGroupExpanded
+    PlacePnlRow(S.classModeRow, 1, pnlOpen)
+    if S.classModeVal then
+        local titles = S.ClassPanelTitle or {}
+        local cur = S.genCfg.classPanelMode or "classic"
+        S.classModeVal:SetVal("value", S.RusWString(titles[cur] or titles["classic"] or ""))
+    end
+    PlacePnlRow(S.spellModeRow, 2, pnlOpen)
+    if S.spellModeVal then
+        local titles = S.SpellPanelTitle or {}
+        local cur = S.genCfg.spellPanelMode or "classic"
+        S.spellModeVal:SetVal("value", S.RusWString(titles[cur] or titles["classic"] or ""))
+    end
+    PlacePnlRow(S.hideSoulExpRow, 3, pnlOpen)
+    if S.hideSoulExpLbl then S.hideSoulExpLbl:SetFade(1.0) end
+    if S.hideSoulExpChk then S.hideSoulExpChk:SetVariant(S.genCfg.hideSoulExpPanel and 1 or 0) end
+    PlacePnlRow(S.hideCharExpRow, 4, pnlOpen)
+    if S.hideCharExpLbl then S.hideCharExpLbl:SetFade(1.0) end
+    if S.hideCharExpChk then S.hideCharExpChk:SetVariant(S.genCfg.hideCharExpPanel and 1 or 0) end
 
     local pinBtnByName, pinVisible = {}, {}
     local shownPins = 0
@@ -638,16 +928,10 @@ S.RefreshRowsLayout = function(animate)
     S.pinVisible = pinVisible
 
     local pinHdrY = S.GetPinHeaderY()
-    if S.groupHeaderRow then
-        S.groupHeaderRow:SetPriority(1)
-        S.groupHeaderRow:SetPlacementPlain({ alignX = WIDGET_ALIGN_BOTH, alignY = WIDGET_ALIGN_LOW, posX = 0, highPosX = 0, posY = pinHdrY, sizeY = S.GetPinCardH() })
-        S.groupHeaderRow:Show(true)
-    end
-    if S.groupHeaderLbl then S.groupHeaderLbl:SetVal("value", S.RusWString("Настройка кнопок меню")) end
+    HeaderWidget(S.groupHeaderRow, 1, { alignX = WIDGET_ALIGN_BOTH, alignY = WIDGET_ALIGN_LOW, posX = 0, highPosX = 0, posY = pinHdrY, sizeY = S.GetPinCardH() }, true)
+    HeaderLabel(S.groupHeaderLbl, "Настройка кнопок меню")
     if S.leftSubHeaderRow then
-        S.leftSubHeaderRow:SetPriority(10)
-        S.leftSubHeaderRow:SetPlacementPlain({ alignX = WIDGET_ALIGN_BOTH, alignY = WIDGET_ALIGN_LOW, posX = S.CHILD_INDENT, highPosX = S.CHILD_INDENT, posY = pinHdrY + S.HEADER_HEIGHT + 2, sizeY = S.SUBHEADER_HEIGHT })
-        S.leftSubHeaderRow:Show(S.isGroupExpanded)
+        HeaderWidget(S.leftSubHeaderRow, 10, { alignX = WIDGET_ALIGN_BOTH, alignY = WIDGET_ALIGN_LOW, posX = S.CHILD_INDENT, highPosX = S.CHILD_INDENT, posY = pinHdrY + S.HEADER_HEIGHT + 2, sizeY = S.SUBHEADER_HEIGHT }, S.isGroupExpanded)
     end
 
     local evCont = S.GetEventButtonsParent()
@@ -659,23 +943,23 @@ S.RefreshRowsLayout = function(animate)
         local isActive, dynWStr = S.GetLiveEventStatusAndTitle(n, b)
         evState[n] = { isActive = isActive, dynWStr = dynWStr }
 
-        evVisible[n] = (S.ButtonAvailable(n, b, pinMenuReady, playerLevel) ~= false)
+        local gameActive = isActive == true
+        evVisible[n] = gameActive
         if evVisible[n] then shownEvs = shownEvs + 1 end
     end
     S.evVisibleCount = shownEvs
     S.evVisible = evVisible
 
     local evHdrY = S.GetEvHeaderY()
-    if S.evGroupHeaderRow then
-        S.evGroupHeaderRow:SetPriority(1)
-        S.evGroupHeaderRow:SetPlacementPlain({ alignX = WIDGET_ALIGN_BOTH, alignY = WIDGET_ALIGN_LOW, posX = 0, highPosX = 0, posY = evHdrY, sizeY = S.GetEvCardH() })
-        S.evGroupHeaderRow:Show(true)
-    end
-    if S.evGroupHeaderLbl then S.evGroupHeaderLbl:SetVal("value", S.RusWString("Панель событий")) end
+    HeaderWidget(S.evGroupHeaderRow, 1, { alignX = WIDGET_ALIGN_BOTH, alignY = WIDGET_ALIGN_LOW, posX = 0, highPosX = 0, posY = evHdrY, sizeY = S.GetEvCardH() }, true)
+    HeaderLabel(S.evGroupHeaderLbl, "Панель событий")
     if S.listCanvas then
         local totalH = evHdrY + S.GetEvCardH() + 10
-        S.listCanvas:SetPlacementPlain({ alignX = WIDGET_ALIGN_BOTH, alignY = WIDGET_ALIGN_LOW, posX = 0, highPosX = 0, posY = 0, sizeY = totalH })
-        if S.mainContainer and S.mainContainer.ForceReposition then S.mainContainer:ForceReposition() end
+        if S.lastListTotalH ~= totalH then
+            S.lastListTotalH = totalH
+            S.listCanvas:SetPlacementPlain({ alignX = WIDGET_ALIGN_BOTH, alignY = WIDGET_ALIGN_LOW, posX = 0, highPosX = 0, posY = 0, sizeY = totalH })
+            if S.mainContainer and S.mainContainer.ForceReposition then S.mainContainer:ForceReposition() end
+        end
     end
 
     local slot = 0
@@ -683,21 +967,40 @@ S.RefreshRowsLayout = function(animate)
         local r = S.rowsByName[n]
         if r and r.panel then
             local shown = S.isGroupExpanded and pinVisible[n] == true
-            r.panel:Show(shown)
+            if r.lastShown ~= shown then
+                r.lastShown = shown
+                r.panel:Show(shown)
+            end
             if shown then
                 slot = slot + 1
-                r.panel:SetPriority(10)
-                r.panel:SetFade(1.0)
+                if r.lastPriority ~= 10 then
+                    r.lastPriority = 10
+                    r.panel:SetPriority(10)
+                end
                 S.AnimateRowToY(r.panel, n, S.BaseRowY(slot), animate, S.rowTargetY)
                 if n == S.RIGHT_HEADER_KEY then
-                    if r.lbl then r.lbl:SetVal("value", S.RusWString("Правая панель")) r.lbl:SetFade(1.0) end
+                    if r.lbl then
+                        local want = S.RusWString("Правая панель")
+                        if r.lastLblVal ~= want then
+                            r.lastLblVal = want
+                            r.lbl:SetVal("value", want)
+                        end
+                        if r.lastLblFade ~= 1.0 then
+                            r.lastLblFade = 1.0
+                            r.lbl:SetFade(1.0)
+                        end
+                    end
                 else
                     local pinBtn = pinBtnByName[n]
                     if pinBtn then r.origBtn = pinBtn end
 
                     S.ApplyRowState(r, S.cfg[n], true)
                     if r.lbl then
-                        r.lbl:SetVal("value", MenuButtonLabel(n, lSide, rSide))
+                        local want = MenuButtonLabel(n, lSide, rSide)
+                        if r.lastLblVal ~= want then
+                            r.lastLblVal = want
+                            r.lbl:SetVal("value", want)
+                        end
                     end
                 end
             end
@@ -708,17 +1011,22 @@ S.RefreshRowsLayout = function(animate)
     for _, n in ipairs(S.evOrder) do
         local r = S.evRowsByName[n]
         if r and r.panel then
-            local shown = S.isEvGroupExpanded and evVisible[n] == true
-            r.panel:Show(shown)
+            local shown = S.isEvGroupExpanded == true and evVisible[n] == true
+            if r.lastShown ~= shown then
+                r.lastShown = shown
+                r.panel:Show(shown)
+            end
             if shown then
                 evSlot = evSlot + 1
                 local origEvBtn = evBtnByName[n]
                 local st = evState[n] or {}
-                r.panel:SetPriority(10)
-                r.panel:SetFade(1.0)
+                if r.lastPriority ~= 10 then
+                    r.lastPriority = 10
+                    r.panel:SetPriority(10)
+                end
                 S.AnimateRowToY(r.panel, n, S.BaseEvRowY(evSlot), animate, S.evRowTargetY)
                 if origEvBtn then r.origBtn = origEvBtn end
-                S.ApplyRowState(r, S.evCfg[n] and st.isActive, true)
+                S.ApplyRowState(r, S.evCfg[n] and st.isActive, true, true)
                 S.ApplyEventRowText(r, n, st.isActive, st.dynWStr, origEvBtn, true)
             end
         end
@@ -862,7 +1170,8 @@ function S.HideClonedDecor(iconW, depth)
         local hasTexture = okTex and tex ~= nil
         local okKids, kids = pcall(function() return ch:GetNamedChildren() end)
         local kidCount = (okKids and type(kids) == "table") and #kids or 0
-        local fadeIt = ICON_TEXT_CHILDREN[cn] == true or IsTextWidget(ch)
+        local fadeIt = ICON_TEXT_CHILDREN[cn] == true or NameLooksTextual(cn)
+            or IsTextWidget(ch)
             or (not hasTexture and kidCount == 0)
         if fadeIt then
             local okF, cur = pcall(function() return ch:GetFade() end)
@@ -893,20 +1202,28 @@ local function MakeRowIcon(r, preferClean)
     if r.icon and not r.iconFromClone and r.origBtn then
         pcall(function() r.icon:DestroyWidget() end)
         r.icon = nil
+        r.lastTex = nil
+        r.lastApiTex = nil
     end
 
     if r.icon and r.iconFromClone and r.origBtn and r.iconSrcBtn ~= r.origBtn then
         pcall(function() r.icon:DestroyWidget() end)
         r.icon = nil
+        r.lastTex = nil
+        r.lastApiTex = nil
         r.iconSrcBtn = nil
         r.iconVariant = nil
+        r.decorVariant = nil
     end
 
     if r.icon and r.iconFromClone and r.origBtn == nil then
         pcall(function() r.icon:DestroyWidget() end)
         r.icon = nil
+        r.lastTex = nil
+        r.lastApiTex = nil
         r.iconSrcBtn = nil
         r.iconVariant = nil
+        r.decorVariant = nil
     end
     if r.icon then return r.icon end
     local w, fromClone = nil, false
@@ -971,9 +1288,29 @@ function S.SetRowIcon(r, fade, preferClean)
             r.iconVariant = want
             pcall(function() icon:SetVariant(want) end)
         end
-        S.HideClonedDecor(icon, 0)
+        if r.decorVariant ~= r.iconVariant then
+            r.decorVariant = r.iconVariant
+            S.HideClonedDecor(icon, 0)
+        end
+
+        if r.name and r.prefix == "Ev" then
+            local apiTex = nil
+            if S.EventButtonTexture then
+                local okT, t = pcall(function() return S.EventButtonTexture(r.origBtn) end)
+                if okT then apiTex = t end
+            end
+            if apiTex and r.lastApiTex ~= apiTex then
+                r.lastApiTex = apiTex
+                S.ApplyTextureToClone(icon, apiTex, 0)
+            end
+        end
     else
-        local tex = r.origBtn and S.FindIconTexture(r.origBtn)
+        local tex = nil
+        if r.name and (r.prefix == "Ev" or r.isEv) and S.EventButtonTexture then
+            local okT, t = pcall(function() return S.EventButtonTexture(r.origBtn) end)
+            if okT then tex = t end
+        end
+        if not tex and r.origBtn then tex = S.FindIconTexture(r.origBtn) end
 
         if r.name == S.WISH_ROW and not tex then
             local okCh, chs = pcall(function() return r.origBtn:GetNamedChildren() end)
@@ -1032,7 +1369,7 @@ function S.CreateRowWidget(n, chkDesc, origBtn, prefix, mapTable)
     local rec = { panel = rowPanel, lbl = lbl, chk = btn, icon = nil,
                   name = n, prefix = prefix, origBtn = origBtn }
     mapTable[n] = rec
-    S.SetRowIcon(rec, 1.0)
+    S.SetRowIcon(rec, 1.0, prefix == "Ev")
     rowPanel:Show(true)
     return rec
 end

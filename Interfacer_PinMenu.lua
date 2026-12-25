@@ -12,6 +12,55 @@ local cachedApiEventScanMs = 0
 
 S.evFadedOut = S.evFadedOut or setmetatable({}, { __mode = "k" })
 
+S.evGameActive = S.evGameActive or {}
+
+function S.EventGameActive(evName, b)
+    if not b then
+        S.evGameActive[evName] = false
+        return false
+    end
+    if evName == S.WISH_ROW then
+        if S.evFadedOut[b] and S.evGameActive[evName] ~= nil then
+            return S.evGameActive[evName] == true
+        end
+        local okVis, vis = pcall(function() return b:IsVisible() end)
+        local res = okVis and vis == true
+        S.evGameActive[evName] = res
+        return res
+    end
+    local slotIdx = tonumber(string.match(evName or "", "%d+"))
+    if slotIdx then
+        local tex = nil
+        if S.EventButtonTexture then
+            local okT, got = pcall(S.EventButtonTexture, b)
+            if okT then tex = got end
+        end
+        if tex ~= nil then
+            S.evGameActive[evName] = true
+            return true
+        end
+        local ws, plain = S.EventButtonText(b)
+        if plain and (string.find(plain, "Бонус", 1, true)
+            or string.find(plain, "\193\238\237\243\241", 1, true)) then
+            S.evGameActive[evName] = false
+            return false
+        end
+        local evList = S.ActiveEventsForLevel()
+        if type(evList) ~= "table" or #evList == 0 then
+            return nil
+        end
+        local res = (evList[slotIdx] ~= nil)
+        S.evGameActive[evName] = res
+        return res
+    end
+
+    if S.evFadedOut[b] and S.evGameActive[evName] ~= nil then
+        return S.evGameActive[evName] == true
+    end
+    S.evGameActive[evName] = true
+    return true
+end
+
 local function IsWidgetValid(w)
     if not w then return false end
     if not w.IsValid then return true end
@@ -38,72 +87,350 @@ function S.GetPinSides()
     return cachedLeftSide, cachedRightSide
 end
 
-local function IsNameContainer(w)
+function S.ResetPinCache()
+    cachedPinBtns = {}
+    cachedPinMenu = nil
+    cachedLeftSide = nil
+    cachedRightSide = nil
+    cachedEventRoot = nil
+    cachedEventParent = nil
+    cachedApiEventItems = nil
+    cachedApiEventScanMs = 0
+    cachedWishBtns = nil
+    if S.ResetWishCrystalBase then S.ResetWishCrystalBase() end
+    if S.ResetIconTextureCache then S.ResetIconTextureCache() end
+    if S.ResetEventChildrenCache then S.ResetEventChildrenCache() end
+    if S.ResetActiveEventsCache then S.ResetActiveEventsCache() end
+end
+
+local function LooksLikePinButton(w)
     if not w then return false end
-    local okCh, chs = pcall(function() return w:GetNamedChildren() end)
-    if not okCh or type(chs) ~= "table" then return false end
-
-    local named = 0
-    for _, ch in pairs(chs) do
-        local okN, cn = pcall(function() return ch:GetName() end)
-        if okN and type(cn) == "string" and cn ~= "" then named = named + 1 end
-    end
-    return named >= 3
+    if type(w.GetVariantCount) ~= "function" then return false end
+    local ok, vc = pcall(function() return w:GetVariantCount() end)
+    if not ok or type(vc) ~= "number" then return false end
+    return true
 end
-
-local function CollectNamed(w, name, out, depth)
-    if not w then return end
-    if (depth or 0) > 8 then return end
-    local okCh, chs = pcall(function() return w:GetNamedChildren() end)
-    if not okCh or type(chs) ~= "table" then return end
-    for _, ch in pairs(chs) do
-        local okN, cn = pcall(function() return ch:GetName() end)
-        if okN and cn == name then out[#out + 1] = ch end
-        CollectNamed(ch, name, out, (depth or 0) + 1)
-    end
-end
-
-local function ResolvePinWidget(lSide, rSide, b, name)
-    if not b or not IsNameContainer(b) then return b end
-    local all = {}
-    CollectNamed(lSide, name, all, 0)
-    CollectNamed(rSide, name, all, 0)
-    for _, w in ipairs(all) do
-        if not IsNameContainer(w) then return w end
-    end
-    return b
-end
+S.LooksLikePinButton = LooksLikePinButton
 
 function S.FindPinBtn(lSide, rSide, name)
     local b = cachedPinBtns[name]
-    if not IsWidgetValid(b) then
-        b = (lSide and lSide:GetChildUnchecked(name, false))
-         or (rSide and rSide:GetChildUnchecked(name, false))
+    if b and IsWidgetValid(b) then
+        return b
+    end
+    if b then cachedPinBtns[name] = nil end
 
-        if not b and lSide then
-            local okL, found = pcall(function() return lSide:GetChildUnchecked(name, true) end)
-            if okL and IsWidgetValid(found) then b = found end
+    local function TryName(nm)
+        local w = (lSide and lSide:GetChildUnchecked(nm, false))
+               or (rSide and rSide:GetChildUnchecked(nm, false))
+        if not w then
+            local okL, f1 = pcall(function() return lSide:GetChildUnchecked(nm, true) end)
+            if okL and IsWidgetValid(f1) then w = f1 end
         end
-        if not b and rSide then
-            local okR, found = pcall(function() return rSide:GetChildUnchecked(name, true) end)
-            if okR and IsWidgetValid(found) then b = found end
+        if not w then
+            local okR, f2 = pcall(function() return rSide:GetChildUnchecked(nm, true) end)
+            if okR and IsWidgetValid(f2) then w = f2 end
         end
-        if not b and stateMainForm then
-            b = stateMainForm:GetChildUnchecked(name, true)
-            if b then ((name == "Bag" and rSide) or lSide):AddChild(b) end
-        end
-
-        if b then cachedPinBtns[name] = b end
+        if w and IsWidgetValid(w) and LooksLikePinButton(w) then return w end
+        return nil
     end
 
-    b = ResolvePinWidget(lSide, rSide, b, name)
-
-    if b and not IsNameContainer(b) then
+    b = TryName("button" .. name)
+    if b then
         cachedPinBtns[name] = b
-    else
-        cachedPinBtns[name] = nil
+        return b
     end
+
+    b = TryName(name)
+    if b then cachedPinBtns[name] = b end
     return b
+end
+
+local cachedEvChildren = nil
+local cachedEvChildrenMs = -100000
+local EV_CHILDREN_TTL_MS = 500
+
+local function EvChildrenFresh(nowMs)
+    return cachedEvChildren ~= nil and (nowMs - cachedEvChildrenMs) < EV_CHILDREN_TTL_MS
+end
+
+function S.ResetEventChildrenCache()
+    cachedEvChildren = nil
+    cachedEvChildrenMs = -100000
+end
+
+local EV_LEVEL_OFFSET = 5
+local activeEvCache = nil
+local activeEvCacheMs = -100000
+
+function S.ResetActiveEventsCache()
+    activeEvCache = nil
+    activeEvCacheMs = -100000
+end
+
+function S.ActiveEventsForLevel()
+    local nowMs = (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0
+    if activeEvCache and (nowMs - activeEvCacheMs) < 1000 then return activeEvCache end
+    activeEvCacheMs = nowMs
+
+    local out = {}
+    local rulesApi = rawget(_G, "rules")
+    if not rulesApi or type(rulesApi.GetEvents) ~= "function" then
+        activeEvCache = out
+        return out
+    end
+
+    local playerLevel = nil
+    if S.PlayerLevel then
+        local okL, lvl = pcall(S.PlayerLevel)
+        if okL and type(lvl) == "number" and lvl > 0 then playerLevel = lvl end
+    end
+    local maxLevel = playerLevel and (playerLevel + EV_LEVEL_OFFSET) or nil
+
+    local okIds, ids = pcall(rulesApi.GetEvents)
+    if not okIds or type(ids) ~= "table" then
+        activeEvCache = out
+        return out
+    end
+
+    local seen = {}
+    local function AddId(id)
+        if id == nil or seen[id] then return end
+        seen[id] = true
+
+        local notif = nil
+        if type(rulesApi.GetNotificationInfo) == "function" then
+            local okN, n = pcall(rulesApi.GetNotificationInfo, id)
+            if okN and type(n) == "table" then notif = n end
+        end
+        if not notif then return end
+
+        local okI, info = pcall(rulesApi.GetEventInfo, id)
+        if not okI or type(info) ~= "table" then return end
+
+        local lvl = tonumber(info.level) or 0
+        if maxLevel and lvl > maxLevel then return end
+
+        local wstr = S.ExtractValidWStr(info.name)
+        if not wstr then wstr = S.ExtractValidWStr(notif.text) end
+
+        out[#out + 1] = {
+            id = info.id or id,
+            sysName = info.sysName,
+            level = lvl,
+            name = wstr,
+            sortName = (function()
+                if userMods and userMods.FromWString and wstr then
+                    local ok, s = pcall(userMods.FromWString, wstr)
+                    if ok and type(s) == "string" then return s end
+                end
+                return tostring(info.sysName or id)
+            end)(),
+            image = notif.image,
+            text = notif.text,
+            sysType = notif.sysType,
+        }
+    end
+
+    for _, v in ipairs(ids) do AddId(v) end
+    for k, v in pairs(ids) do
+        if type(k) == "number" and k <= 0 then AddId(v) end
+    end
+
+    local imap = rawget(_G, "imap")
+    local ENUM_ORDER = {
+        ENUM_RuleNotificationType_Chest = 1,
+        ENUM_RuleNotificationType_Box = 2,
+        ENUM_RuleNotificationType_CrystalSale = 3,
+        ENUM_RuleNotificationType_New = 4,
+        ENUM_RuleNotificationType_PriceChanging = 5,
+        ENUM_RuleNotificationType_Default = 6,
+    }
+    local function rankOf(it)
+        local st = it.sysType
+        if st == nil then return 999 end
+        if imap and imap[st] ~= nil then return tonumber(imap[st]) or 999 end
+        return ENUM_ORDER[st] or 999
+    end
+
+    table.sort(out, function(a, b)
+        local ar, br = rankOf(a), rankOf(b)
+        if ar ~= br then return ar < br end
+        return tostring(a.sortName or "") < tostring(b.sortName or "")
+
+    end)
+
+    activeEvCache = out
+    return out
+end
+
+function S.EventChildren()
+    local nowMs = (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0
+    if EvChildrenFresh(nowMs) then return cachedEvChildren end
+    cachedEvChildrenMs = nowMs
+
+    local out = {}
+    if not stateMainForm then
+        cachedEvChildren = out
+        return out
+    end
+
+    local list = {}
+    for i = 1, 8 do
+        local nm = string.format("Event%02d", i)
+        local okW, w = pcall(function() return stateMainForm:GetChildUnchecked(nm, true) end)
+        if okW and w and IsWidgetValid(w) then
+            local okP, pl = pcall(function() return w:GetPlacementPlain() end)
+            local x = 0
+            if okP and type(pl) == "table" and type(pl.posX) == "number" then x = pl.posX end
+            list[#list + 1] = { w = w, x = x, n = i }
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.x ~= b.x then return a.x < b.x end
+        return a.n < b.n
+    end)
+    for i = 1, #list do out[i] = list[i].w end
+    return out
+end
+
+local function LabelPlain(lbl)
+    if not lbl then return nil end
+    local tries = { "GetVal", "GetDefaultText", "GetText", "GetWString" }
+    for _, fn in ipairs(tries) do
+        if type(lbl[fn]) == "function" then
+            local ok, v = pcall(function() return lbl[fn](lbl, "value") end)
+            if not ok then ok, v = pcall(lbl[fn], lbl) end
+            if ok and v ~= nil then
+                if type(v) == "string" and string.len(v) > 0 then return v, v end
+                local plain = nil
+                if userMods and userMods.FromWString then
+                    local okP, p = pcall(userMods.FromWString, v)
+                    if okP and type(p) == "string" then plain = p end
+                end
+                if plain and string.len(plain) > 0 then return v, plain end
+            end
+        end
+    end
+    return nil
+end
+
+function S.EventButtonText(child)
+    if not child then return nil end
+
+    local cand = {}
+    if child.GetChildUnchecked then
+        for _, nm in ipairs({ "wtLabel", "Label", "Text", "wtText", "HeaderText" }) do
+            local ok, w = pcall(function() return child:GetChildUnchecked(nm, true) end)
+            if ok and w then cand[#cand + 1] = w end
+        end
+    end
+
+    if child.GetNamedChildren then
+        local okC, kids = pcall(function() return child:GetNamedChildren() end)
+        if okC and type(kids) == "table" then
+            for _, ch in pairs(kids) do
+                local cn = string.lower((ch.GetName and ch:GetName()) or "")
+                if string.find(cn, "label", 1, true) or string.find(cn, "text", 1, true)
+                    or string.find(cn, "name", 1, true) then
+                    cand[#cand + 1] = ch
+                end
+            end
+        end
+    end
+
+    cand[#cand + 1] = child
+
+    for _, w in ipairs(cand) do
+        local ws, plain = LabelPlain(w)
+        if plain and string.len(plain) > 0 then return ws, plain end
+    end
+
+    local function deepScan(w, depth)
+        if not w or depth > 3 then return nil end
+        local okC, kids = pcall(function() return w:GetNamedChildren() end)
+        if not okC or type(kids) ~= "table" then return nil end
+        for _, ch in pairs(kids) do
+            local ws, plain = LabelPlain(ch)
+            if plain and string.len(plain) > 0 then return ws, plain end
+            local rws, rplain = deepScan(ch, depth + 1)
+            if rplain then return rws, rplain end
+        end
+        return nil
+    end
+    return deepScan(child, 1)
+end
+
+function S.EventButtonTexture(child)
+    if not child then return nil end
+
+    if child.GetChildUnchecked then
+        local ok, w = pcall(function() return child:GetChildUnchecked("Highlight", true) end)
+        if ok and w then
+            local okT, tex = pcall(function() return w:GetBackgroundTexture() end)
+            if okT and tex then return tex end
+        end
+    end
+
+    if child.GetChildUnchecked then
+        local ok, w = pcall(function() return child:GetChildUnchecked("image", true) end)
+        if ok and w then
+            local okT, tex = pcall(function() return w:GetBackgroundTexture() end)
+            if okT and tex then return tex end
+        end
+    end
+
+    local okSelf, selfTex = pcall(function() return child:GetBackgroundTexture() end)
+    if okSelf and selfTex then return selfTex end
+
+    local okC, kids = pcall(function() return child:GetNamedChildren() end)
+    if okC and type(kids) == "table" then
+        for _, ch in pairs(kids) do
+            local cn = string.lower((ch.GetName and ch:GetName()) or "")
+            if string.find(cn, "highlight", 1, true) or string.find(cn, "image", 1, true)
+                or string.find(cn, "picture", 1, true) or string.find(cn, "icon", 1, true) then
+                local okT, tex = pcall(function() return ch:GetBackgroundTexture() end)
+                if okT and tex then return tex end
+            end
+        end
+    end
+    return nil
+end
+
+function S.EventButtonObjectId(child)
+    if not child then return nil end
+
+    local function pick(t)
+        if t == nil then return nil end
+        local ok, id = pcall(function() return t.objectId end)
+        if ok and id ~= nil then return id end
+        return nil
+    end
+
+    if child.GetRaw then
+        local okR, raw = pcall(function() return child:GetRaw() end)
+        if okR and raw ~= nil then
+            local id = pick(raw)
+            if id ~= nil then return id end
+            local okObj, obj = pcall(function() return raw.object end)
+            if okObj and obj ~= nil then
+                id = pick(obj)
+                if id ~= nil then return id end
+            end
+        end
+    end
+
+    local id = pick(child)
+    if id ~= nil then return id end
+
+    if child.GetChildUnchecked then
+        local okC, hl = pcall(function() return child:GetChildUnchecked("Highlight", true) end)
+        if okC and hl then
+            id = pick(hl)
+            if id ~= nil then return id end
+        end
+    end
+
+    return nil
 end
 
 function S.GetEventRootAndParent()
@@ -111,15 +438,15 @@ function S.GetEventRootAndParent()
     if IsWidgetValid(cachedEventRoot) and IsWidgetValid(cachedEventParent) then
         return cachedEventRoot, cachedEventParent
     end
-    local en = stateMainForm:GetChildUnchecked("EventNotification", false)
+    local en = stateMainForm:GetChildUnchecked("wtEvents", false)
+            or stateMainForm:GetChildUnchecked("EventNotification", false)
             or stateMainForm:GetChildUnchecked("ContextEventNotification", false)
     if not en then
         cachedEventRoot, cachedEventParent = nil, nil
         return nil, nil
     end
     cachedEventRoot = en
-    local b1 = en:GetChildUnchecked("Event01", true)
-    cachedEventParent = (b1 and b1.GetParent and b1:GetParent()) or en
+    cachedEventParent = (en.GetParent and en:GetParent()) or en
     return cachedEventRoot, cachedEventParent
 end
 
@@ -135,48 +462,172 @@ function S.FindEventBtn(lSide, evCont, name)
         local list = S.FindWishButtons()
         return list and list[1] or nil
     end
+
     local b = cachedEventBtns[name]
-    if not IsWidgetValid(b) then
-        b = (lSide and lSide:GetChildUnchecked(name, false))
-         or (evCont and evCont:GetChildUnchecked(name, false))
-        if not b and stateMainForm then
-            b = stateMainForm:GetChildUnchecked(name, true)
+    if b and IsWidgetValid(b) then return b end
+    cachedEventBtns[name] = nil
+
+    if evCont and evCont.GetChildUnchecked then
+        local okC, c = pcall(evCont.GetChildUnchecked, evCont, name, false)
+        if okC and c and IsWidgetValid(c) then
+            cachedEventBtns[name] = c
+            return c
         end
-        cachedEventBtns[name] = b
     end
-    return b
+    if lSide and lSide.GetChildUnchecked then
+        local okL, l = pcall(lSide.GetChildUnchecked, lSide, name, false)
+        if okL and l and IsWidgetValid(l) then
+            cachedEventBtns[name] = l
+            return l
+        end
+    end
+
+    local okW, w = pcall(stateMainForm.GetChildUnchecked, stateMainForm, name, true)
+    if okW and w and IsWidgetValid(w) then
+        cachedEventBtns[name] = w
+        return w
+    end
+    return nil
 end
 
 local WISH_ADDON = "billingbonus"
 local WISH_SCAN_BUDGET = 20000
 local WISH_SCAN_DEPTH = 7
-
-local WISH_RETRY_MS = 5000
+local WISH_FALLBACK_RETRY_MS = 30000
 
 local cachedWishBtns = nil
 local lastFruitlessScanMs = -100000
+local lastWishDirectMs = -100000
+local WISH_DIRECT_RETRY_MS = 3000
 
 local function WishAddonOf(w)
     if not w or not w.GetAddonName then return "" end
-    local ok, n = pcall(function() return w:GetAddonName() end)
+    if w.IsValid then
+        local okV, valid = pcall(function() return w:IsValid() end)
+        if not okV or valid ~= true then return "" end
+    end
+    local ok, n = pcall(w.GetAddonName, w)
     if ok and n then return string.lower(tostring(n)) end
     return ""
 end
 
 local function WishScan(w, depth, found, budget)
     if not w or depth > WISH_SCAN_DEPTH or budget.n <= 0 then return end
-    local ok, chs = pcall(function() return w:GetNamedChildren() end)
+    if w.IsValid then
+        local okV, valid = pcall(function() return w:IsValid() end)
+        if not okV or valid ~= true then return end
+    end
+    local ok, chs = pcall(w.GetNamedChildren, w)
     if not ok or type(chs) ~= "table" then return end
     for _, ch in pairs(chs) do
         if budget.n <= 0 then return end
         budget.n = budget.n - 1
         if ch then
-            if string.find(WishAddonOf(ch), WISH_ADDON, 1, true) then
+            local an = WishAddonOf(ch)
+            if an ~= "" and string.find(an, WISH_ADDON, 1, true) then
                 found[#found + 1] = ch
             end
             WishScan(ch, depth + 1, found, budget)
         end
     end
+end
+
+local function WishChildNamed(w, name)
+    if not w then return nil end
+    if w.GetChildUnchecked then
+        local ok, res = pcall(function() return w:GetChildUnchecked(name, false) end)
+        if ok and res then return res end
+    end
+    if w.GetNamedChildren then
+        local ok2, chs = pcall(function() return w:GetNamedChildren() end)
+        if ok2 and type(chs) == "table" then
+            for _, ch in pairs(chs) do
+                local cn = (ch.GetName and ch:GetName()) or ""
+                if cn == name then return ch end
+            end
+        end
+    end
+    return nil
+end
+
+local function FindWishDirect()
+    if not stateMainForm then return nil end
+    local form = WishChildNamed(stateMainForm, "BillingBonuses")
+    if not form then return nil end
+    local list = WishChildNamed(form, "BillingBonuses")
+    if not list then return nil end
+    local ok, kids = pcall(list.GetNamedChildren, list)
+    if not ok or type(kids) ~= "table" then return nil end
+    local out = {}
+    for _, ch in pairs(kids) do
+        local cn = ""
+        if ch and ch.GetName then
+            local okN, n = pcall(ch.GetName, ch)
+            if okN and type(n) == "string" then cn = n end
+        end
+        if cn == "Bonus" and string.find(WishAddonOf(ch), WISH_ADDON, 1, true) then
+            out[#out + 1] = ch
+        end
+    end
+    if #out == 0 then return nil end
+    table.sort(out, function(a, b)
+        local an = (a.GetName and a:GetName()) or ""
+        local bn = (b.GetName and b:GetName()) or ""
+        if an == bn then
+            return (a.GetId and a:GetId() or 0) < (b.GetId and b:GetId() or 0)
+        end
+        return an < bn
+    end)
+    return out
+end
+
+local WISH_SCAN_CHUNK = 400
+local wishScanState = nil
+
+local function WishScanReset()
+    wishScanState = nil
+end
+
+local function WishScanChunked()
+    if not stateMainForm then return nil end
+    if not wishScanState then
+        wishScanState = { stack = { { w = stateMainForm, d = 0 } }, found = {}, budget = WISH_SCAN_BUDGET }
+    end
+    local st = wishScanState
+    local processed = 0
+    local stack = st.stack
+    while #stack > 0 and processed < WISH_SCAN_CHUNK and st.budget > 0 do
+        local item = table.remove(stack)
+        st.budget = st.budget - 1
+        processed = processed + 1
+        if item.d <= WISH_SCAN_DEPTH then
+            local alive = true
+            if item.w.IsValid then
+                local okV, valid = pcall(function() return item.w:IsValid() end)
+                alive = okV and valid == true
+            end
+            if alive then
+                local ok, chs = pcall(item.w.GetNamedChildren, item.w)
+                if ok and type(chs) == "table" then
+                    for _, ch in pairs(chs) do
+                        if ch then
+                            local an = WishAddonOf(ch)
+                            if an ~= "" and string.find(an, WISH_ADDON, 1, true) then
+                                st.found[#st.found + 1] = ch
+                            end
+                            stack[#stack + 1] = { w = ch, d = item.d + 1 }
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if #stack == 0 or st.budget <= 0 then
+        local out = st.found
+        wishScanState = nil
+        return out
+    end
+    return nil
 end
 
 function S.FindWishButtons()
@@ -188,21 +639,40 @@ function S.FindWishButtons()
                 break
             end
         end
-        if alive then return cachedWishBtns end
+        if alive then
+            return cachedWishBtns
+        end
     end
     cachedWishBtns = nil
-    if not stateMainForm then return nil end
-
-    local nowMs = (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0
-    if (nowMs - lastFruitlessScanMs) < WISH_RETRY_MS then return nil end
-
-    local found = {}
-    WishScan(stateMainForm, 0, found, { n = WISH_SCAN_BUDGET })
-    if #found == 0 then
-        lastFruitlessScanMs = nowMs
+    if not stateMainForm then
         return nil
     end
 
+    local nowMs = (common and common.GetAbsTimeMs and common.GetAbsTimeMs()) or 0
+    if (nowMs - lastWishDirectMs) < WISH_DIRECT_RETRY_MS then
+        return nil
+    end
+
+    local direct = FindWishDirect()
+    lastWishDirectMs = nowMs
+    if direct then
+        cachedWishBtns = direct
+        return direct
+    end
+
+    if not wishScanState then
+        if (nowMs - lastFruitlessScanMs) < WISH_FALLBACK_RETRY_MS then
+            return nil
+        end
+        lastFruitlessScanMs = nowMs
+    end
+    local found = WishScanChunked()
+    if not found then
+        return nil
+    end
+    if #found == 0 then
+        return nil
+    end
     local IMAGE_NAMES = { "Image", "wtImage" }
     local LABEL_NAMES = { "Label", "wtLabel" }
 
@@ -350,9 +820,17 @@ local function TextureOf(w)
     return nil
 end
 
+local iconTextureCache = setmetatable({}, { __mode = "k" })
+
 function S.FindIconTexture(w, depth)
     if not w or (depth and depth > 4) then return nil end
+    local top = (depth == nil or depth == 0)
+    if top then
+        local cached = iconTextureCache[w]
+        if cached ~= nil then return cached or nil end
+    end
     local d = (depth or 0) + 1
+    local result = nil
     if w.GetNamedChildren then
         local okC, chs = pcall(function() return w:GetNamedChildren() end)
         if okC and type(chs) == "table" then
@@ -362,24 +840,32 @@ function S.FindIconTexture(w, depth)
                 if not NOISE_CHILD_NAMES[low] then
                     if IsIconishName(low) then
                         local tex = TextureOf(ch) or S.FindIconTexture(ch, d)
-                        if tex then return tex end
+                        if tex then result = tex break end
                     elseif not weak then
                         weak = ch
                     end
                 end
             end
-            if weak then
+            if not result and weak then
                 local tex = TextureOf(weak) or S.FindIconTexture(weak, d)
-                if tex then return tex end
+                if tex then result = tex end
             end
         end
     end
 
-    if d == 1 then
+    if not result and d == 1 then
         local tex = TextureOf(w)
-        if tex then return tex end
+        if tex then result = tex end
     end
-    return nil
+
+    if top then
+        iconTextureCache[w] = result or false
+    end
+    return result
+end
+
+function S.ResetIconTextureCache()
+    iconTextureCache = setmetatable({}, { __mode = "k" })
 end
 
 function S.ApplyTextureToClone(iconW, tex, depth)
@@ -471,38 +957,74 @@ end
 
 function S.GetLiveEventStatusAndTitle(evName, origBtn)
     if evName == S.WISH_ROW then
-        local isActive = false
-        if origBtn then
-            local okVis, vis = pcall(function() return origBtn:IsVisible() end)
-            isActive = okVis and vis == true
-        end
+        local isActive = S.EventGameActive(evName, origBtn)
         return isActive, nil, (origBtn and S.FindIconTexture(origBtn, 0) or nil)
     end
-    local idx = tonumber(string.match(evName, "%d+")) or 1
-    local isActive = origBtn and origBtn.IsVisible and origBtn:IsVisible() or false
+    local isActive = S.EventGameActive(evName, origBtn)
 
-    local liveTex = S.FindIconTexture(origBtn, 0)
-    local dynWStr, apiTex = S.cachedLiveWStrings[evName], nil
-    local apiItems = CollectLiveEventApiItems()
+    local liveTex = nil
+    if origBtn then
+        local okT, t = pcall(function() return S.EventButtonTexture(origBtn) end)
+        if okT and t then liveTex = t end
+        if not liveTex then
+            local okF, t2 = pcall(function() return S.FindIconTexture(origBtn, 0) end)
+            if okF then liveTex = t2 end
+        end
+    end
+
+    local nameWs = nil
+    local evList = S.ActiveEventsForLevel()
 
     if liveTex then
-        for _, it in ipairs(apiItems) do
-            if it.tex and tostring(it.tex) == tostring(liveTex) then
-                dynWStr, apiTex = it.wstr, it.tex
+        local want = tostring(liveTex)
+        for _, it in ipairs(evList) do
+            if it.image and tostring(it.image) == want then
+                nameWs = it.name or S.ExtractValidWStr(it.text)
                 break
             end
         end
     end
-    if not dynWStr and apiItems[idx] then
-        dynWStr = apiItems[idx].wstr
-        apiTex = apiTex or apiItems[idx].tex
-    end
-    if dynWStr then S.cachedLiveWStrings[evName] = dynWStr end
-    return isActive, dynWStr, (liveTex or apiTex)
-end
 
+    if not nameWs and liveTex then
+        local rulesApi = rawget(_G, "rules")
+        if rulesApi and type(rulesApi.GetNotificationInfo) == "function"
+            and type(rulesApi.GetEvents) == "function" then
+            local okIds, ids = pcall(rulesApi.GetEvents)
+            if okIds and type(ids) == "table" then
+                local want = tostring(liveTex)
+                local function try(id)
+                    local okN, nf = pcall(rulesApi.GetNotificationInfo, id)
+                    if not okN or type(nf) ~= "table" then return false end
+                    if nf.image and tostring(nf.image) == want then
+                        local okI, inf = pcall(rulesApi.GetEventInfo, id)
+                        if okI and type(inf) == "table" then
+                            nameWs = S.ExtractValidWStr(inf.name)
+                            if not nameWs then nameWs = S.ExtractValidWStr(nf.text) end
+                            return nameWs ~= nil
+                        end
+                    end
+                    return false
+                end
+                for _, v in ipairs(ids) do if try(v) then break end end
+                if not nameWs then
+                    for k, v in pairs(ids) do
+                        if type(k) == "number" and k <= 0 then if try(v) then break end end
+                    end
+                end
+            end
+        end
+    end
+
+    if not nameWs then
+        local slotIdx = tonumber(string.match(evName or "", "%d+"))
+        local it = slotIdx and evList[slotIdx] or nil
+        if it then nameWs = it.name or S.ExtractValidWStr(it.text) end
+    end
+    if nameWs then S.cachedLiveWStrings[evName] = nameWs end
+
+    return isActive, nameWs, liveTex
+end
 function S.UpdateEmeraldSeparator(lSide, posX, showSep)
-    if not lSide or not mainForm then return end
     if not S.emeraldSepBack then
         local grpDesc = GetAddonWidget("LibGUI_Main", "ContainerGroup") or GetAddonWidget("LibGUI_Main", "ControlCheckBox")
         if grpDesc then
@@ -568,6 +1090,110 @@ function S.EnsureWishHoverSensor(b)
     return sens
 end
 
+local WISH_CRYSTAL_SCALE = 0.7
+local WISH_LIFT_PX = 10
+local wishCrystalBase = nil
+local wishLabelBaseY = nil
+local wishBtnBaseW = nil
+local wishBtnBaseH = nil
+local wishLiftDisabled = false
+
+function S.ResetWishCrystalBase()
+    wishCrystalBase = nil
+    wishLabelBaseY = nil
+    wishBtnBaseW = nil
+    wishBtnBaseH = nil
+    wishLiftDisabled = false
+end
+
+local function WishPart(parent, name)
+    if not (parent and parent.GetChildUnchecked) then return nil end
+    local ok, w = pcall(function() return parent:GetChildUnchecked(name, false) end)
+    if ok and w then return w end
+    return nil
+end
+
+local function WishSetPlacement(w, want)
+    if not (w and w.GetPlacementPlain and w.SetPlacementPlain) then return end
+    local okP, pl = pcall(function() return w:GetPlacementPlain() end)
+    if not okP or type(pl) ~= "table" then return end
+    local differs = false
+    for k, v in pairs(want) do
+        local cur = pl[k]
+        if type(v) == "number" and (type(cur) ~= "number" or math.abs(cur - v) > 0.01) then
+            differs = true
+            break
+        end
+    end
+    if not differs then return end
+    local p = {}
+    for k, v in pairs(pl) do p[k] = v end
+    for k, v in pairs(want) do p[k] = v end
+    pcall(function() w:SetPlacementPlain(p) end)
+end
+
+function S.WishCrystalTick()
+    local list = S.FindWishButtons and S.FindWishButtons()
+    local b = list and list[1]
+    if not (b and IsWidgetValid(b)) then return end
+
+    local uiScale = 1.2
+    if S.MM_UiScale then
+        local okU, v = pcall(S.MM_UiScale)
+        if okU and type(v) == "number" and v > 0 then uiScale = v end
+    end
+
+    if not wishBtnBaseW then
+        local okBR0, br0 = pcall(function() return b:GetRealRect() end)
+        if okBR0 and type(br0) == "table" and type(br0.x1) == "number" then
+            wishBtnBaseW = br0.x2 - br0.x1
+            wishBtnBaseH = br0.y2 - br0.y1
+        end
+    end
+
+    local lbl = WishPart(b, "Label")
+    if not lbl then return end
+
+    local okLP, lp = pcall(function() return lbl:GetPlacementPlain() end)
+    if okLP and type(lp) == "table" and type(lp.posY) == "number" then
+        if wishLabelBaseY == nil then wishLabelBaseY = lp.posY end
+        if wishLiftDisabled then
+            WishSetPlacement(lbl, { posY = wishLabelBaseY })
+        else
+            WishSetPlacement(lbl, { posY = wishLabelBaseY - WISH_LIFT_PX / uiScale })
+        end
+    end
+
+    local icon = WishPart(lbl, "Icon")
+    if not icon then return end
+
+    if not wishCrystalBase then
+        local okIP, ip = pcall(function() return icon:GetPlacementPlain() end)
+        if okIP and type(ip) == "table" and type(ip.sizeX) == "number" and type(ip.sizeY) == "number" then
+            wishCrystalBase = { sizeX = ip.sizeX, sizeY = ip.sizeY }
+        end
+    end
+    if wishCrystalBase then
+        WishSetPlacement(icon, {
+            sizeX = wishCrystalBase.sizeX * WISH_CRYSTAL_SCALE,
+            sizeY = wishCrystalBase.sizeY * WISH_CRYSTAL_SCALE,
+        })
+    end
+
+    if wishBtnBaseW and not wishLiftDisabled then
+        local okBR, br = pcall(function() return b:GetRealRect() end)
+        if okBR and type(br) == "table" and type(br.x1) == "number" then
+            local bw, bh = br.x2 - br.x1, br.y2 - br.y1
+            if bw > wishBtnBaseW * 1.2 or bh > wishBtnBaseH * 1.2 then
+                wishLiftDisabled = true
+                if wishLabelBaseY ~= nil then
+                    WishSetPlacement(lbl, { posY = wishLabelBaseY })
+                end
+            end
+        end
+    end
+end
+
 S.AlignEventNotifications = function(customEvOrder, startLeftX)
     local enRoot, cont = S.GetEventRootAndParent()
     local lSide = S.GetPinSides()
@@ -592,6 +1218,8 @@ S.AlignEventNotifications = function(customEvOrder, startLeftX)
 
     for _, n in ipairs(customEvOrder or S.evOrder) do
         local b = S.FindEventBtn(lSide, cont, n)
+        if not b then
+        end
         if b then
             if not S.evStockSizes[n] then
                 if n == S.WISH_ROW then
@@ -612,12 +1240,32 @@ S.AlignEventNotifications = function(customEvOrder, startLeftX)
                     end
                     S.evStockSizes[n] = { w = tw, h = th }
                 else
-                    local sample = mainForm:CreateWidgetByDesc(b:GetWidgetDesc())
-                    local bp = sample:GetPlacementPlain()
-                    sample:DestroyWidget()
-                    local sw = (bp and bp.sizeX and bp.sizeX > 22) and bp.sizeX or 36
-                    local sh = (bp and bp.sizeY and bp.sizeY > 22) and bp.sizeY or 36
-                    S.evStockSizes[n] = { w = math.max(22, math.floor(sw * 0.65 + 0.5)), h = math.max(22, math.floor(sh * 0.65 + 0.5)) }
+                    S.evStockBase = S.evStockBase or {}
+                    local base = S.evStockBase[n]
+                    if not base then
+                        local bw, bh = nil, nil
+                        if mainForm and b.GetWidgetDesc then
+                            local okS, sample = pcall(function()
+                                return mainForm:CreateWidgetByDesc(b:GetWidgetDesc())
+                            end)
+                            if okS and sample then
+                                local okP, bp = pcall(function() return sample:GetPlacementPlain() end)
+                                if okP and type(bp) == "table" then
+                                    bw = tonumber(bp.sizeX)
+                                    bh = tonumber(bp.sizeY)
+                                end
+                                pcall(function() sample:DestroyWidget() end)
+                            end
+                        end
+                        if not bw or bw <= 22 then bw = 36 end
+                        if not bh or bh <= 22 then bh = 36 end
+                        base = { w = bw, h = bh }
+                        S.evStockBase[n] = base
+                    end
+                    S.evStockSizes[n] = {
+                        w = math.max(22, math.floor(base.w * 0.65 + 0.5)),
+                        h = math.max(22, math.floor(base.h * 0.65 + 0.5)),
+                    }
                 end
             end
             local inner = b:GetChildUnchecked("Button", false) or b:GetChildUnchecked("Icon", false)
@@ -655,26 +1303,33 @@ S.AlignEventNotifications = function(customEvOrder, startLeftX)
                     end
                 end
             end
-            local en = true
-
-            if n == S.WISH_ROW then
-                local okVis, vis = pcall(function() return b:IsVisible() end)
-                if okVis and vis == false then en = false end
-            elseif inner and inner.IsEnabled then
-                local ok, r = pcall(function() return inner:IsEnabled() end)
-                if ok and r == false then en = false end
+            local en = S.EventGameActive(n, b)
+            if en == nil then
+                en = true
+                local enBtn = b:GetChildUnchecked("Button", false) or inner
+                if enBtn and enBtn.IsEnabled then
+                    local okE, rE = pcall(enBtn.IsEnabled, enBtn)
+                    if okE and rE == false then en = false end
+                end
             end
             if S.evCfg[n] == false or not en then
                 S.evFadedOut[b] = true
-                b:SetFade(0.0)
-                local p = b:GetPlacementPlain()
-                p.alignX, p.alignY, p.posX, p.posY = WIDGET_ALIGN_LOW, WIDGET_ALIGN_LOW, -2000, 2000
-                b:SetPlacementPlain(p)
+                local okF, curFade = pcall(function() return b:GetFade() end)
+                if not (okF and type(curFade) == "number" and curFade == 0) then
+                    pcall(function() b:SetFade(0.0) end)
+                end
+                if S.SetTransparentDeep then S.SetTransparentDeep(b, true, 0) end
+                local okV, visNow = pcall(function() return b:IsVisible() end)
+                if okV and visNow then pcall(function() b:Show(false) end) end
             else
                 if S.evFadedOut[b] then
                     S.evFadedOut[b] = nil
-                    b:SetFade(1.0)
+                    pcall(function() b:SetFade(1.0) end)
+                    if S.SetTransparentDeep then S.SetTransparentDeep(b, false, 0) end
+                    pcall(function() b:Show(true) end)
                 end
+                local okV2, vis2 = pcall(function() return b:IsVisible() end)
+                if okV2 and not vis2 then pcall(function() b:Show(true) end) end
                 if b:IsVisible() then
                     visibleCount = visibleCount + 1
                     if b.GetParent and b:GetParent() ~= lSide then
@@ -683,6 +1338,7 @@ S.AlignEventNotifications = function(customEvOrder, startLeftX)
 
                     if n == S.WISH_ROW then
                         S.EnsureWishHoverSensor(b)
+                        if S.WishCrystalTick then pcall(S.WishCrystalTick) end
                     end
                     local okPr, pr = pcall(function() return b:GetPriority() end)
                     if not okPr or pr ~= 25 then b:SetPriority(25) end
@@ -730,7 +1386,10 @@ S.AlignEventNotifications = function(customEvOrder, startLeftX)
     return (visibleCount > 0) and curX or baseX
 end
 
+local cachedTriggerBtnDesc = nil
+
 function S.GetTriggerButtonDesc()
+    if cachedTriggerBtnDesc ~= nil then return cachedTriggerBtnDesc or nil end
     if not mainForm then return nil end
     local chkDesc = S.GetAddonWidget("LibGUI_Main", "ControlCheckBox")
     if chkDesc then
@@ -739,8 +1398,12 @@ function S.GetTriggerButtonDesc()
             local bRef = tmp:GetChildUnchecked("Button", false) or tmp:GetChildUnchecked("Button", true)
             local d = bRef and bRef.GetWidgetDesc and bRef:GetWidgetDesc()
             if tmp.DestroyWidget then tmp:DestroyWidget() else tmp:Show(false) end
-            if d then return d end
+            if d then
+                cachedTriggerBtnDesc = d
+                return d
+            end
         end
     end
+    cachedTriggerBtnDesc = false
     return nil
 end
