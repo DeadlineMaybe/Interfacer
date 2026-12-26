@@ -30,24 +30,3 @@ Interfacer — бесплатный аддон. Его можно свободн
 Готовые сборки в формате `.pak` выкладываются в разделе [Releases](https://github.com/DeadlineMaybe/Interfacer/releases). Для публикации на сторонних площадках используйте файл `Interfacer_beta_0.554.pak` из последнего релиза.
 
 Все скрипты аддона, включая библиотеку перетаскивания `LibDnD.lua`, распространяются в виде открытого исходного кода. Скомпилированных файлов `.luac` в пакете нет: `LibDnD.lua` — официальная версия библиотеки с [alloder.pro/files/file/248-libdnd](https://alloder.pro/files/file/248-libdnd/) (автор hal.dll, исходная версия SLA от 28.05.2011, обновление oldodin от 24.09.2024).
-
-## Структура
-
-Interfacer_Core.lua           общие данные и конфигурация
-Interfacer_Buttons.lua        панели кнопок и строки настроек
-Interfacer_PinMenu.lua        поиск кнопок клиента, работа с деревом виджетов
-Interfacer_Gui.lua            окно настроек
-Interfacer_Minimap.lua        миникарта
-Interfacer_MinimapIcons.lua   маркеры миникарты
-Interfacer_SparkName.lua      ник над искрой
-Interfacer_Bank.lua           банк
-Interfacer_Combat.lua         боевой текст
-Interfacer_Panels.lua         автоскрытие панелей
-Interfacer_PanelVisibility.lua  видимость и затухание панелей интерфейса
-Interfacer_ActionBar.lua      дополнительные панели действий
-Interfacer_DragBackdrop.lua   подложка панели действий при перетаскивании
-Interfacer_Effects.lua        эффекты
-Interfacer_Fps.lua            FPS и пинг
-Interfacer_ActionBarGuard.lua защита панели действий
-ScriptInterfacer.lua          точка входа
-LibDnD.lua                    библиотека перетаскивания (официальная версия с alloder.pro)
