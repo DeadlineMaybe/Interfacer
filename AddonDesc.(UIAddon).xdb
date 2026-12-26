@@ -2,6 +2,17 @@
 <UIAddon>
 	<Name>Interfacer</Name>
 	<AutoStart>true</AutoStart>
+	<userAddonInfo>
+		<name href="AddonName.txt" />
+		<description href="AddonDescription.txt" />
+		<sourceLink href="link.txt" />
+		<supportLink href="link.txt" />
+		<author>Deadline Maybe</author>
+		<version>beta_0.553</version>
+		<apiVersion>18000000</apiVersion>
+		<buildTime>1798325621930</buildTime>
+		<useCommonScripts>false</useCommonScripts>
+	</userAddonInfo>
 	<ScriptFileRefs>
 		<Item href="LibDnDMod.lua"/>
 		<Item href="Interfacer_Core.lua"/>

@@ -1,0 +1,7 @@
+* -text
+*.pak binary
+*.zip binary
+*.png binary
+*.bin binary
+*.x64 binary
+*.x86 binary
