@@ -8,9 +8,9 @@
 		<sourceLink href="link.txt" />
 		<supportLink href="link.txt" />
 		<author>Deadline Maybe</author>
-		<version>beta_0.554</version>
+		<version>beta_0.555</version>
 		<apiVersion>18000000</apiVersion>
-		<buildTime>1798328462448</buildTime>
+		<buildTime>1798446867325</buildTime>
 		<useCommonScripts>false</useCommonScripts>
 	</userAddonInfo>
 	<ScriptFileRefs>

@@ -9,6 +9,7 @@ local cachedPinBtns = {}
 local cachedEventBtns = {}
 local cachedApiEventItems = nil
 local cachedApiEventScanMs = 0
+local cachedWishBtns = nil
 
 S.evFadedOut = S.evFadedOut or setmetatable({}, { __mode = "k" })
 
@@ -495,7 +496,6 @@ local WISH_SCAN_BUDGET = 20000
 local WISH_SCAN_DEPTH = 7
 local WISH_FALLBACK_RETRY_MS = 30000
 
-local cachedWishBtns = nil
 local lastFruitlessScanMs = -100000
 local lastWishDirectMs = -100000
 local WISH_DIRECT_RETRY_MS = 3000
